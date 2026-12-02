@@ -8,6 +8,8 @@
 #include <esp_crc.h>
 #include <Preferences.h>
 #include "blockstore.h"
+#include "history.h"
+#include <new>
 #include <time.h>
 
 extern "C" {
@@ -864,7 +866,22 @@ void quota_setSpeedConfig(const SpeedConfig &in) {
 }
 
 void quota_resetDaily() {
+    // The finished day goes to the monthly plan before the counters are zeroed (copied under the lock,
+    // handed over outside it).
+    DayEntry *day = new (std::nothrow) DayEntry[MAX_TRACKED_DEVICES];
+    int nDay = 0;
     portENTER_CRITICAL(&mux);
+    for (int i = 0; day && i < MAX_TRACKED_DEVICES; i++) {
+        if (!devices[i].active || devices[i].bytesToday == 0) continue;
+        DayEntry &e = day[nDay++];
+        e.user = devices[i].userNo;
+        uint64_t kb = devices[i].bytesToday / 1024;
+        e.kb = kb > 0xFFFFFFFFull ? 0xFFFFFFFFu : (uint32_t)kb;
+        for (int a = 0; a < APP_COUNT; a++) {
+            uint64_t ak = appBytes[i][a] / 1024;
+            e.appKB[a] = ak > 0xFFFFFFFFull ? 0xFFFFFFFFu : (uint32_t)ak;
+        }
+    }
     for (int i = 0; i < MAX_TRACKED_DEVICES; i++) {
         devices[i].bytesToday    = 0;
         devices[i].blocked       = false;
@@ -881,6 +898,7 @@ void quota_resetDaily() {
     useSaveNow = true;
     cfgDirty = true;
     portEXIT_CRITICAL(&mux);
+    if (day) { history_dayEnded(day, nDay); delete[] day; }
     Serial.println("[QUOTA] daily counters reset");
 }
 

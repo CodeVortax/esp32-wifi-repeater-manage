@@ -10,6 +10,8 @@
 #include <cstring>
 #include <vector>
 #include "blockring.h"
+#include "blocklog.h"
+#include "history_logic.h"
 #include <string>
 
 static int failures = 0, checks = 0;
@@ -475,7 +477,7 @@ static std::vector<uint8_t> blobOf(int n, int len) {
     return v;
 }
 static void testRing() {
-    RingStream s = {2, 2, 5};                     // 5 slots of 2 sectors starting at sector 2
+    RingStream s = {2, 2, 5, RING_MAGIC};                     // 5 slots of 2 sectors starting at sector 2
     RamFlash fl(16);
     FlashOps ops = {&fl, rfRead, rfWrite, rfErase};
     RingState st = {};
@@ -545,6 +547,96 @@ static void testRing() {
     CHECK(ring_read(o3, s, e2, buf, sizeof(buf), got) && got == b1.size() && memcmp(buf, b1.data(), got) == 0);
 }
 
+// ---- usage log: wraps, survives reboots and power cuts ----
+struct CountCtx { uint32_t minSeq = 0xFFFFFFFFu, maxSeq = 0; int n = 0; bool bad = false; };
+static void countCb(void *c, const uint8_t *payload, uint32_t seq) {
+    CountCtx *x = (CountCtx *)c; x->n++;
+    if (seq < x->minSeq) x->minSeq = seq;
+    if (seq > x->maxSeq) x->maxSeq = seq;
+    uint32_t v; memcpy(&v, payload, 4);
+    if (v != seq * 7u) x->bad = true;                       // payload belongs to its sequence number
+}
+static void testLog() {
+    LogCfg c = {1, 4, 96};                                   // 4 sectors x 42 records
+    RamFlash fl(8);
+    FlashOps ops = {&fl, rfRead, rfWrite, rfErase};
+    LogState st = {};
+    uint8_t pay[88]; memset(pay, 0, sizeof(pay));
+    uint32_t n = 0;
+    for (int i = 0; i < 500; i++) {                         // wraps the 168-record log about 3 times
+        n++; uint32_t v = n * 7u; memcpy(pay, &v, 4);
+        CHECK(log_append(ops, c, st, pay, sizeof(pay)));
+        if (i % 97 == 0) { LogState re = {}; log_scan(ops, c, re); CHECK(re.seq == n); st = re; }   // a "reboot"
+    }
+    CountCtx x; log_foreach(ops, c, countCb, &x);
+    CHECK(!x.bad && x.maxSeq == n && x.n >= 126 && x.n <= 168 && x.maxSeq - x.minSeq + 1 == (uint32_t)x.n);
+
+    // power cut at many points while appending across sector boundaries
+    for (long cut = 0; cut < 400; cut += 3) {
+        RamFlash f2(8); FlashOps o2 = {&f2, rfRead, rfWrite, rfErase};
+        LogState a = {}; uint32_t k = 0;
+        for (int i = 0; i < 41; i++) { k++; uint32_t v = k * 7u; memcpy(pay, &v, 4); CHECK(log_append(o2, c, a, pay, sizeof(pay))); }
+        f2.budget = cut;
+        uint32_t v = (a.seq + 1) * 7u; memcpy(pay, &v, 4);
+        bool ok = log_append(o2, c, a, pay, sizeof(pay));   // this one crosses into the next sector
+        f2.budget = -1;
+        LogState re = {}; log_scan(o2, c, re);
+        CountCtx y; log_foreach(o2, c, countCb, &y);
+        CHECK(!y.bad && y.n >= 41 && y.n <= 42 && (!ok || y.n == 42));
+        for (int i = 0; i < 100; i++) { uint32_t w = (re.seq + 1) * 7u; memcpy(pay, &w, 4); log_append(o2, c, re, pay, sizeof(pay)); }
+        CountCtx z; log_foreach(o2, c, countCb, &z);
+        CHECK(!z.bad && z.n > 100 && z.maxSeq > y.maxSeq);   // and the log keeps working
+    }
+}
+
+// ---- history: slices, range, monthly plan ----
+static void testHistory() {
+    uint8_t buf[SLICE_BYTES]; uint8_t u[3] = {3, 7, 9}; uint32_t b[3] = {1000, 2000, 4000000000u};
+    slice_pack(buf, 12345, u, b, 3);
+    uint32_t ts; uint8_t uo[SLICE_MAX]; uint32_t bo[SLICE_MAX];
+    CHECK(slice_unpack(buf, ts, uo, bo) == 3 && ts == 12345 && uo[1] == 7 && bo[2] == 4000000000u);
+
+    RangeAcc r; range_init(r, 3000, 3000 + 3600, -1);        // one hour = 12 slices
+    for (int i = 0; i < 12; i++) {
+        uint32_t t5 = 3000 / 300 + i; uint8_t us[2] = {1, 2}; uint32_t by[2] = {100, 50};
+        slice_pack(buf, t5, us, by, 2); range_add(r, buf);
+    }
+    slice_pack(buf, 3000 / 300 + 40, u, b, 1); range_add(r, buf);          // outside the range: ignored
+    CHECK(r.total == 1800 && r.nUsers == 2 && r.slices == 12 && r.step == 300 && r.buckets == 12);
+    CHECK(r.series[0] == 150 && r.series[11] == 150);
+    double mbps = range_avgMbps(r);
+    CHECK(mbps > 0.0000039 && mbps < 0.0000041);                            // 1800 B * 8 / 3600 s = 4 bit/s
+    RangeAcc one; range_init(one, 3000, 6600, 2);
+    for (int i = 0; i < 12; i++) { uint8_t us[2] = {1, 2}; uint32_t by[2] = {100, 50}; slice_pack(buf, 10 + i, us, by, 2); range_add(one, buf); }
+    CHECK(one.total == 600 && one.nUsers == 1 && one.user[0] == 2);
+    RangeAcc big; range_init(big, 0, 7 * 86400, -1);                        // a week -> 96 buckets of 2 h
+    CHECK(big.buckets <= RANGE_BUCKETS && big.step % 300 == 0 && big.step * big.buckets >= 7 * 86400);
+
+    CHECK(plan_cycleIndex(2026, 3, 10, 1) == 2026 * 12 + 2);
+    CHECK(plan_cycleIndex(2026, 3, 10, 15) == 2026 * 12 + 1);               // before the reset day: still the old cycle
+    CHECK(plan_cycleIndex(2026, 1, 3, 20) == 2025 * 12 + 11);               // across the new year
+    PlanState* p = new PlanState; plan_defaults(*p);
+    CHECK(!plan_advance(*p, 2026, 3, 10) && p->cycleIdx == plan_cycleIndex(2026, 3, 10, 1));
+    DayEntry *d = new DayEntry[2]; memset(d, 0, 2 * sizeof(DayEntry));
+    d[0].user = 4; d[0].kb = 1000; d[0].appKB[5] = 600; d[0].appKB[9] = 300;
+    d[1].user = 6; d[1].kb = 50;
+    plan_addDay(*p, d, 2); plan_addDay(*p, d, 2);
+    CHECK(p->cycleN == 2 && p->cycleKB[0] == 2000 && p->cycleAppKB[0][5] == 1200);
+    CHECK(!plan_advance(*p, 2026, 3, 31) && p->nDigests == 0);              // same cycle
+    CHECK(plan_advance(*p, 2026, 4, 1) && p->nDigests == 1 && p->cycleN == 0);   // a new month closes it
+    const MonthDigest &md = p->digests[0];
+    CHECK(md.totalKB == 2100 && md.n == 2 && md.u[0].user == 4 && md.u[0].topApp == 5 && md.u[0].topKB == 1200);
+    CHECK(md.u[1].topApp == 0xFF && md.capGB == 150);
+    CHECK(plan_advance(*p, 2026, 5, 20) && p->nDigests == 2);               // a board that was off on the 1st still rolls over
+    for (int m = 6; m < 6 + 20; m++) plan_advance(*p, 2026 + (m - 1) / 12, ((m - 1) % 12) + 1, 1);
+    CHECK(p->nDigests == PLAN_MONTHS);                                      // only the newest 12 months are kept
+    CHECK(p->digests[PLAN_MONTHS - 1].cycleIdx > p->digests[0].cycleIdx);
+    p->cfg.autoRollover = 0;
+    int before = p->nDigests;
+    CHECK(!plan_advance(*p, 2030, 1, 1) && p->nDigests == before);          // switched off: never closes by itself
+    delete[] d; delete p;
+}
+
 int main() {
     testClassify();
     testCustomRules();
@@ -559,6 +651,8 @@ int main() {
     testSetRule();
     testBlockedReply();
     testRing();
+    testLog();
+    testHistory();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

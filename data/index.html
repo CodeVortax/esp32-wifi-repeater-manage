@@ -165,7 +165,7 @@ const I18N = {
   wifi:'WiFi',staSsid:'Home WiFi name',staPass:'Home WiFi password',apSsid:'Repeater name',apPass:'Repeater password',adminPass:'Dashboard password',tgToken:'Telegram bot token',tgChat:'Telegram chat ID',
   keepBlank:'Leave blank to keep the current value.',saveReboot:'Save (reboots if changed)',language:'Language',
   version:'Version',uptime:'Uptime',freeMem:'Free memory',ping:'Ping test',run:'Run',pingHost:'Host (blank = 8.8.8.8)',
-  backup:'Backup and restore',exportBtn:'Download settings',importBtn:'Restore from file',backupNote:'Saves names, limits, speeds and the whitelist. Passwords and the Telegram token are not included.',importDone:'Settings restored.',resetWhy:'Last restart',upload:'Upload',
+  backup:'Backup and restore',planTitle:'Monthly plan',planName:'Plan name',planCap:'Monthly cap (GB)',planDay:'Cycle starts on day',planAuto:'Start a new cycle automatically',planSaved:'Plan saved.',planCycle:'Current cycle',planPast:'Past months',planNone:'No finished months yet.',planTop:'Top app',rangeTitle:'Usage between two times',rangeFrom:'From',rangeTo:'To',rangeUser:'User',rangeAll:'Everybody',rangeGo:'Show',rangeCsv:'Download CSV',rangeTotal:'Total',rangeAvg:'Average speed',rangeByUser:'By user',rangeNone:'No data in this range yet.',rangeCover:'History starts at',rangeNote:'Kept in 5-minute steps for about the last 7 days.',exportBtn:'Download settings',importBtn:'Restore from file',backupNote:'Saves names, limits, speeds and the whitelist. Passwords and the Telegram token are not included.',importDone:'Settings restored.',resetWhy:'Last restart',upload:'Upload',
   updNote:'Pick the file, upload, and the repeater restarts by itself. If the new firmware fails to start 3 times it returns to the previous one.',
   uploading:'Uploading...',updDone:'Done. Restarting...',reboot:'Reboot',rebootAsk:'Reboot the repeater?',logout:'Sign out',
   defPass:'You are still using the default dashboard password. Change it in Settings.',
@@ -212,7 +212,7 @@ const I18N = {
   wifi:'الواي فاي',staSsid:'اسم واي فاي المنزل',staPass:'كلمة مرور واي فاي المنزل',apSsid:'اسم الريبيتر',apPass:'كلمة مرور الريبيتر',adminPass:'كلمة مرور اللوحة',tgToken:'توكن بوت تيليجرام',tgChat:'معرّف محادثة تيليجرام',
   keepBlank:'اتركه فارغًا للإبقاء على القيمة الحالية.',saveReboot:'حفظ (يعيد التشغيل عند التغيير)',language:'اللغة',
   version:'الإصدار',uptime:'مدة التشغيل',freeMem:'الذاكرة الحرة',ping:'اختبار Ping',run:'تشغيل',pingHost:'المضيف (فارغ = 8.8.8.8)',
-  backup:'النسخ الاحتياطي والاستعادة',exportBtn:'تنزيل الإعدادات',importBtn:'استعادة من ملف',backupNote:'يحفظ الأسماء والحدود والسرعات والقائمة البيضاء. لا يشمل كلمات المرور ولا رمز تيليجرام.',importDone:'تمت استعادة الإعدادات.',resetWhy:'سبب آخر إعادة تشغيل',upload:'رفع',
+  backup:'النسخ الاحتياطي والاستعادة',planTitle:'الخطة الشهرية',planName:'اسم الخطة',planCap:'الحد الشهري (جيجابايت)',planDay:'تبدأ الدورة في يوم',planAuto:'ابدأ دورة جديدة تلقائياً',planSaved:'تم حفظ الخطة.',planCycle:'الدورة الحالية',planPast:'الأشهر السابقة',planNone:'لا توجد أشهر مكتملة بعد.',planTop:'أكثر تطبيق',rangeTitle:'الاستهلاك بين وقتين',rangeFrom:'من',rangeTo:'إلى',rangeUser:'المستخدم',rangeAll:'الجميع',rangeGo:'عرض',rangeCsv:'تنزيل CSV',rangeTotal:'الإجمالي',rangeAvg:'متوسط السرعة',rangeByUser:'حسب المستخدم',rangeNone:'لا توجد بيانات في هذه الفترة بعد.',rangeCover:'يبدأ السجل من',rangeNote:'يُحفظ كل 5 دقائق لمدة 7 أيام تقريباً.',exportBtn:'تنزيل الإعدادات',importBtn:'استعادة من ملف',backupNote:'يحفظ الأسماء والحدود والسرعات والقائمة البيضاء. لا يشمل كلمات المرور ولا رمز تيليجرام.',importDone:'تمت استعادة الإعدادات.',resetWhy:'سبب آخر إعادة تشغيل',upload:'رفع',
   updNote:'اختر الملف وارفعه وسيعيد الريبيتر التشغيل تلقائيًا. إذا فشل البرنامج الجديد في الإقلاع 3 مرات يعود إلى السابق.',
   uploading:'جارٍ الرفع...',updDone:'تم. جارٍ إعادة التشغيل...',reboot:'إعادة التشغيل',rebootAsk:'إعادة تشغيل الريبيتر؟',logout:'تسجيل الخروج',
   defPass:'ما زلت تستخدم كلمة مرور اللوحة الافتراضية. غيّرها من الإعدادات.',
@@ -562,6 +562,8 @@ function rSystem(){
    h('div',{class:'card'},h('h2',null,t('memory')),h('div',{id:'memBox'},h('div',{class:'empty'},'...'))),
    radioCard(),
    h('div',{class:'card'},h('h2',null,t('ping')),h('div',{class:'row'},pingHost,runPing),pingOut),
+   planCard(),
+   rangeCard(),
    backupCard(),
    h('div',{class:'row wrap'},
      h('button',{class:'btn danger',type:'button',onclick:async()=>{if(confirm(t('rebootAsk'))){await post('/api/reboot',{});toast(t('updDone'))}}},t('reboot')),
@@ -573,6 +575,89 @@ function radioCard(){
   return h('div',{class:'card'},h('h2',null,t('radio')),h('label',{class:'f'},t('txLevel')),sel,
     h('div',{class:'note'},t('radioHint')),
     h('div',{class:'note'},t('signal')+': '+(S.status.sys.upstream?S.status.sys.rssi+' dBm':'—')));
+}
+function planCard(){
+  const box=h('div',null,h('div',{class:'empty'},'...'));
+  const msg=h('div',{class:'msg'});
+  const gb=kb=>fmtBytes(Number(kb)*1024);
+  async function load(){
+    let j;try{j=await (await api('/api/plan')).json()}catch(e){box.textContent=t('failed');return}
+    const c=j.cfg,cy=j.cycle||{};
+    const name=h('input',{value:c.name,maxlength:23,'aria-label':t('planName')});
+    const cap=h('input',{type:'number',min:0,max:100000,value:c.capGB,'aria-label':t('planCap')});
+    const day=h('input',{type:'number',min:1,max:28,value:c.resetDay,'aria-label':t('planDay')});
+    const auto=h('input',{type:'checkbox'});auto.checked=!!c.autoRollover;
+    const save=h('button',{class:'btn primary',type:'button',onclick:async()=>{
+      const x=await post('/api/plan',{name:name.value,capGB:cap.value,resetDay:day.value,auto:auto.checked?'1':'0'});
+      msg.className='msg '+(x.ok?'ok':'err');msg.textContent=x.ok?t('planSaved'):(t('failed')+': '+x.text);if(x.ok)load()}},t('save'));
+    const used=Number(cy.usedKB||0),capKB=c.capGB*1048576;
+    const pct=capKB?Math.min(100,Math.round(used*100/capKB)):0;
+    const users=(cy.users||[]).slice().sort((a,b)=>b.kb-a.kb);
+    const past=j.digests||[];
+    box.replaceChildren(
+      h('div',{class:'row wrap'},h('label',null,t('planName')+' ',name),h('label',null,t('planCap')+' ',cap),h('label',null,t('planDay')+' ',day)),
+      h('label',{class:'row'},auto,' '+t('planAuto')),
+      h('div',{class:'row wrap'},save),msg,
+      h('h3',null,t('planCycle')+(cy.since?' ('+cy.since+')':'')),
+      h('div',null,gb(used)+(c.capGB?' / '+c.capGB+' GB ('+pct+'%)':'')),
+      users.length?h('table',null,...users.map(u=>h('tr',null,h('td',null,u.name),h('td',null,gb(u.kb)),h('td',null,used?Math.round(u.kb*100/used)+'%':'')))):h('div',{class:'empty'},'-'),
+      h('h3',null,t('planPast')),
+      past.length?h('div',null,...past.map(m=>h('div',{class:'note'},
+        h('b',null,m.cycle+': '+gb(m.totalKB)+(m.capGB?' / '+m.capGB+' GB':'')),
+        h('table',null,...m.users.map(u=>h('tr',null,h('td',null,u.name),h('td',null,gb(u.kb)),h('td',null,u.topApp?(t('planTop')+': '+u.topApp+' ('+gb(u.topKB)+')'):'')))))))
+       :h('div',{class:'empty'},t('planNone')));
+  }
+  load();
+  return h('div',{class:'card'},h('h2',null,t('planTitle')),box);
+}
+function rangeCard(){
+  const pad=n=>String(n).padStart(2,'0');
+  const loc=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'T'+pad(d.getHours())+':'+pad(d.getMinutes());
+  const gb=kb=>fmtBytes(Number(kb)*1024);
+  const now=new Date();
+  const from=h('input',{type:'datetime-local',value:loc(new Date(now-864e5)),'aria-label':t('rangeFrom')});
+  const to=h('input',{type:'datetime-local',value:loc(now),'aria-label':t('rangeTo')});
+  const who=h('select',{'aria-label':t('rangeUser')},h('option',{value:'all'},t('rangeAll')));
+  ((S.status&&S.status.devices)||[]).forEach(d=>who.appendChild(h('option',{value:d.userNo},d.name||('User '+d.userNo))));
+  const out=h('div',null),msg=h('div',{class:'msg'});
+  let last=null;
+  const preset=hrs=>h('button',{class:'btn',type:'button',onclick:()=>{const n=new Date();to.value=loc(n);from.value=loc(new Date(n-hrs*36e5));go()}},hrs>=24?(hrs/24)+'d':hrs+'h');
+  async function go(){
+    const f=Math.floor(new Date(from.value).getTime()/1000),e=Math.floor(new Date(to.value).getTime()/1000);
+    if(!(e>f)){msg.className='msg err';msg.textContent=t('failed');return}
+    msg.textContent='';
+    let j;
+    try{const r=await api('/api/usage/range?from='+f+'&to='+e+'&user='+who.value);if(!r.ok)throw new Error(await r.text());j=await r.json()}
+    catch(x){msg.className='msg err';msg.textContent=t('failed')+': '+(x.message||x);return}
+    last=j;
+    if(!j.slices){out.replaceChildren(h('div',{class:'empty'},t('rangeNone')));return}
+    const kb=j.series.kb,max=Math.max(1,...kb);
+    const bars=h('div',{style:'display:flex;align-items:flex-end;gap:1px;height:90px;margin:10px 0'},...kb.map((v,i)=>
+      h('div',{title:new Date((j.series.start+i*j.series.step)*1000).toLocaleString()+' - '+gb(v),style:'flex:1;min-height:1px;background:var(--blue);height:'+Math.round(v*100/max)+'%'})));
+    const sp=j.avgMbps<1?(j.avgMbps*1000).toFixed(j.avgMbps<0.01?1:0)+' kbps':j.avgMbps.toFixed(2)+' Mbps';
+    out.replaceChildren(
+      h('div',null,t('rangeTotal')+': '+gb(j.totalKB)+'   |   '+t('rangeAvg')+': '+sp),
+      j.coverFrom>f+600?h('div',{class:'note'},t('rangeCover')+' '+new Date(j.coverFrom*1000).toLocaleString()):'',
+      bars,
+      h('h3',null,t('rangeByUser')),
+      h('table',null,...j.users.slice().sort((a,b)=>b.kb-a.kb).map(u=>h('tr',null,h('td',null,u.name),h('td',null,gb(u.kb)),h('td',null,j.totalKB?Math.round(u.kb*100/j.totalKB)+'%':'')))),
+      h('div',{class:'row wrap',style:'margin-top:10px'},h('button',{class:'btn',type:'button',onclick:csv},t('rangeCsv'))));
+  }
+  function csv(){
+    if(!last)return;
+    const q=s=>'"'+String(s).replace(/"/g,'""')+'"';
+    let s='time,KB\n';
+    last.series.kb.forEach((v,i)=>{s+=new Date((last.series.start+i*last.series.step)*1000).toISOString()+','+v+'\n'});
+    s+='\nuser,KB\n';
+    last.users.forEach(u=>{s+=q(u.name)+','+u.kb+'\n'});
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([s],{type:'text/csv'}));a.download='usage.csv';a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+  }
+  return h('div',{class:'card'},h('h2',null,t('rangeTitle')),
+    h('div',{class:'row wrap'},preset(1),preset(6),preset(12),preset(24),preset(48),preset(168)),
+    h('div',{class:'row wrap',style:'margin-top:8px'},h('label',null,t('rangeFrom')+' ',from),h('label',null,t('rangeTo')+' ',to),who,
+      h('button',{class:'btn primary',type:'button',onclick:go},t('rangeGo'))),
+    msg,out,h('div',{class:'note'},t('rangeNote')));
 }
 function backupCard(){
   const msg=h('div',{class:'msg'});

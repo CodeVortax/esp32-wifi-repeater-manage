@@ -12,7 +12,7 @@
 #include <string.h>
 
 #define RING_SECTOR 4096u
-#define RING_MAGIC  0x52474E31u   // "1NGR"
+#define RING_MAGIC  0x52474E32u   // "2NGR": layout v2 (v1 had no plan/log streams)
 
 struct FlashOps {
     void *ctx;
@@ -25,6 +25,7 @@ struct RingStream {
     uint32_t firstSector;    // where the stream starts, in sectors
     uint16_t slotSectors;    // sectors per slot
     uint16_t slotCount;      // slots in the ring
+    uint32_t magic;          // differs per stream AND per layout version, so slots of an older layout are ignored
 };
 
 struct RingState {
@@ -64,7 +65,7 @@ static inline void ring_scan(const FlashOps &f, const RingStream &s, RingState &
     st.seq = 0; st.lastSlot = -1; st.scanned = true;
     for (int i = 0; i < s.slotCount; i++) {
         RingHdr h;
-        if (!f.read(f.ctx, ring_slotOff(s, i), &h, sizeof(h)) || h.magic != RING_MAGIC) continue;
+        if (!f.read(f.ctx, ring_slotOff(s, i), &h, sizeof(h)) || h.magic != s.magic) continue;
         if (st.lastSlot < 0 || ring_newer(h.seq, st.seq)) { st.seq = h.seq; st.lastSlot = i; }
     }
 }
@@ -80,7 +81,7 @@ static inline bool ring_read(const FlashOps &f, const RingStream &s, RingState &
         for (int i = 0; i < s.slotCount; i++) {
             if (tried[i]) continue;
             RingHdr h;
-            if (!f.read(f.ctx, ring_slotOff(s, i), &h, sizeof(h)) || h.magic != RING_MAGIC) continue;
+            if (!f.read(f.ctx, ring_slotOff(s, i), &h, sizeof(h)) || h.magic != s.magic) continue;
             if (h.len > ring_capacity(s)) continue;
             if (best < 0 || ring_newer(h.seq, bh.seq)) { best = i; bh = h; }
         }
@@ -115,12 +116,12 @@ static inline bool ring_write(const FlashOps &f, const RingStream &s, RingState 
         memcpy(tail, (const uint8_t *)data + body, len - body);
         if (!f.write(f.ctx, off + sizeof(RingHdr) + body, tail, 4)) return false;
     }
-    RingHdr h = {RING_MAGIC, st.seq, (uint32_t)len, 0};
+    RingHdr h = {s.magic, st.seq, (uint32_t)len, 0};
     h.crc = ring_hdrCrc(h, (const uint8_t *)data);
     if (!f.write(f.ctx, off, &h, sizeof(h))) return false;
 
     // Read back: a slot that does not verify must not count as saved.
     RingHdr chk;
-    if (!f.read(f.ctx, off, &chk, sizeof(chk)) || chk.magic != RING_MAGIC || chk.crc != h.crc) return false;
+    if (!f.read(f.ctx, off, &chk, sizeof(chk)) || chk.magic != s.magic || chk.crc != h.crc) return false;
     return true;
 }

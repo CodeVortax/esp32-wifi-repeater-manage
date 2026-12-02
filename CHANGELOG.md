@@ -9,8 +9,11 @@ Versions follow `FW_VERSION` in `include/config.h`. All releases are betas.
 - **The dashboard is inside the firmware** (gzipped by `scripts/embed_ui.py`, about 20 KB instead of 67 KB over the air) and the browser caches it (`ETag`, revalidated each time). The repair page for missing files is gone because the files cannot be missing.
 - **Usage counters live in the `storage` partition**: CRC-checked snapshots in wear-levelled rings, each save goes to the next slot, so a power cut mid-save keeps the previous one. Boards without the partition fall back to NVS; existing counters are read from NVS once. Host tests cut power at every byte of a save.
 - Build uses `-O2`.
+- Storage layout v2 (cfg, use, hrs, plan rings + the slice log). A board that already ran the first 0.5.0 build reads its counters from the old NVS copy once, then continues in the new layout.
 
 ### Added
+- **Monthly plan** (System page): plan name, monthly cap (default 150 GB), the day the cycle starts (1-28), automatic new cycle. Each finished day is added to the running cycle; when a cycle ends, a compact **digest** is kept for 12 months: every user's total and most used app, and the total against the cap. A board that was off on the reset day still starts the new cycle when it next runs. The cap is shown, not enforced; the daily quota still does the blocking.
+- **Usage between two times** (System page): total data, average speed, a bar chart and a per-user table for any range, in 5-minute steps for about the last 7 days, with 1 h / 6 h / 12 h / 1 d / 2 d / 7 d presets, a user filter and CSV download. `GET /api/usage/range`. Slices live in a wear-levelled log in the storage partition; a power cut loses at most the slice being written.
 - **Backup and restore** (System page): names, limits, speeds and the whitelist as a JSON file. Passwords and the Telegram token are never included.
 - **Last restart reason** on the System page (power on, crash, watchdog, brownout, ...).
 - `http://repeater.local` (mDNS).

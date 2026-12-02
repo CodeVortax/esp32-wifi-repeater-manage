@@ -7,6 +7,7 @@
 #include "wifi_repeater.h"
 #include "apps.h"
 #include "embedded_ui.h"
+#include "history.h"
 #include <WiFi.h>
 #include <ESPAsyncWebServer.h>
 #include <esp_system.h>
@@ -759,6 +760,50 @@ void webServer_init() {
         String err;
         if (!dnsMonitor_setUpstream((uint8_t)preset, param(req, "a").c_str(), param(req, "b").c_str(), err)) { req->send(400, "text/plain", err); return; }
         req->send(200, "text/plain", "ok");
+    });
+
+    // ---- usage history and the monthly plan ----
+    server.on("/api/usage/range", HTTP_GET, [](AsyncWebServerRequest *req) {
+        if (!guard(req, false)) return;
+        auto epoch = [](const String &s, uint32_t &out) {          // 10-digit epoch seconds (parseUInt stops at 9 digits)
+            if (s.length() == 0 || s.length() > 10) return false;
+            for (size_t i = 0; i < s.length(); i++) if (!isdigit((unsigned char)s[i])) return false;
+            unsigned long long v = strtoull(s.c_str(), nullptr, 10);
+            if (v > 4294967295ULL) return false;
+            out = (uint32_t)v;
+            return true;
+        };
+        uint32_t from = 0, to = 0;
+        if (!req->hasParam("from") || !req->hasParam("to") ||
+            !epoch(req->getParam("from")->value(), from) ||
+            !epoch(req->getParam("to")->value(), to) || to <= from) {
+            req->send(400, "text/plain", "from and to (epoch seconds, to > from) are required");
+            return;
+        }
+        int user = -1;
+        if (req->hasParam("user") && req->getParam("user")->value() != "all") {
+            uint32_t u;
+            if (!parseUInt(req->getParam("user")->value(), 255, u)) { req->send(400, "text/plain", "bad user"); return; }
+            user = (int)u;
+        }
+        sendJson(req, 200, history_rangeJson(from, to, user));
+    });
+    server.on("/api/plan", HTTP_GET, [](AsyncWebServerRequest *req) {
+        if (!guard(req, false)) return;
+        sendJson(req, 200, history_planJson());
+    });
+    server.on("/api/plan", HTTP_POST, [](AsyncWebServerRequest *req) {
+        if (!guard(req, true)) return;
+        uint32_t cap = 0, day = 0;
+        if (!parseUInt(param(req, "capGB"), 100000, cap) || !parseUInt(param(req, "resetDay"), 28, day) || day < 1) {
+            req->send(400, "text/plain", "capGB 0-100000 and resetDay 1-28 are required");
+            return;
+        }
+        if (!history_setPlan(param(req, "name").c_str(), (int)cap, (int)day, param(req, "auto") == "1")) {
+            req->send(400, "text/plain", "bad plan name");
+            return;
+        }
+        sendJson(req, 200, "{\"ok\":true}");
     });
 
     // ---- settings backup: names, limits, speeds, whitelist (never passwords or the bot token) ----

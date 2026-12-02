@@ -29,6 +29,9 @@ Form-encoded bodies, as `application/x-www-form-urlencoded`. A MAC may use `:` o
 | `POST /api/internet` | `off` (`1`/`0`) | 200 |
 | `GET /api/user?mac=` | MAC or `all` | `{hours[24][8] KB, apps[[id, hourMask]], top[[domain, lookups, app]]}` |
 | `GET /api/sysinfo` | | RAM, firmware slot, storage partition, NVS figures |
+| `GET /api/usage/range?from=<epoch s>&to=<epoch s>&user=<n\|all>` | | `{totalKB, avgMbps, series:{start,step,kb[]}, users:[{user,name,kb}], coverFrom, coverTo}`; 5-minute precision, about the last 7 days |
+| `GET /api/plan` | | `{cfg, cycle:{since,usedKB,users[]}, digests[]}` (digests: newest first, up to 12 months) |
+| `POST /api/plan` | `name`, `capGB`, `resetDay` (1-28), `auto` (0/1) | 200 / 400 |
 | `GET /api/export` | | Download names, limits, speeds, whitelist as JSON (no passwords, no bot token) |
 | `POST /api/import` | `data` = the exported JSON | 200 `{ok}` / 400 |
 | `POST /api/radio` | `level` (0 = max power .. 3) | 200 / 400 |

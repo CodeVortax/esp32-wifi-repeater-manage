@@ -13,7 +13,8 @@
 | `diagnostics.*` | Ping |
 | `settings.*` | Saved network, login and Telegram settings, with validation |
 | `data/index.html` | The dashboard, gzipped into the firmware by `scripts/embed_ui.py` and served from flash |
-| `blockring.h`, `blockstore.*` | Wear-levelled snapshot rings on the raw `storage` partition |
+| `blockring.h`, `blocklog.h`, `blockstore.*` | Wear-levelled snapshot rings and the append-only slice log on the raw `storage` partition |
+| `history.*`, `history_logic.h` | 5-minute usage slices, range queries and the monthly plan (the logic is plain C++, tested on a PC) |
 
 ## Start-up order
 
@@ -55,4 +56,4 @@ Rules the code follows: **no allocation and no `Serial` inside a spinlock**, **n
 
 ## Partitions
 
-`partitions.csv`: 64 KB NVS (settings), ONE 3.3 MB `factory` app slot at `0x20000`, a 512 KB `storage` partition for the counters and a 64 KB core-dump area. It ends exactly at 4 MB. There is no OTA slot, so updates are flashed over USB and never touch NVS or `storage`. Each ring in `storage` is a set of slots (`cfg` 16 x 4 KB, `use` 28 x 8 KB, `hrs` 18 x 12 KB): a save goes to the next slot, so the old snapshot stays valid until the new one verifies, and wear is spread over all slots.
+`partitions.csv`: 64 KB NVS (settings), ONE 3.3 MB `factory` app slot at `0x20000`, a 512 KB `storage` partition for the counters and a 64 KB core-dump area. It ends exactly at 4 MB. There is no OTA slot, so updates are flashed over USB and never touch NVS or `storage`. The `storage` partition holds four snapshot rings and one log. A ring is a set of slots (`cfg` 8 x 4 KB, `use` 20 x 8 KB, `hrs` 6 x 12 KB, `plan` 6 x 8 KB): a save goes to the next slot, so the old snapshot stays valid until the new one verifies, and wear is spread over all slots. The log (48 sectors, 42 records of 96 bytes each) holds the 5-minute usage slices: records are appended, a full sector moves on to the next one, which is erased first, so the oldest 7 days or so are what is kept and each sector is erased only once per 3.5 hours.
