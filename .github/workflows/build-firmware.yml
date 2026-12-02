@@ -50,31 +50,22 @@ jobs:
             exit 1
           }
 
-      - name: Check the merged image fits in 4 MB flash
-        run: |
-          SIZE=$(stat -c%s dist/esp32dev-merged.bin)
-          MAX=$((4*1024*1024))
-          echo "esp32dev-merged.bin: $SIZE bytes (max $MAX)"
-          if [ "$SIZE" -gt "$MAX" ]; then
-            echo "::error::merged image exceeds 4MB flash size"
-            exit 1
-          fi
-
       - name: Check the images fit their partitions
         run: |
-          APP=$(stat -c%s dist/ota-firmware.bin); UI=$(stat -c%s dist/ota-ui.bin)
-          echo "ota-firmware.bin: $APP bytes (max $((0x1C0000)))"
-          echo "ota-ui.bin: $UI bytes (max $((0x50000)))"
-          [ "$APP" -le $((0x1C0000)) ] || { echo "::error::firmware does not fit the app partition"; exit 1; }
-          [ "$UI" -le $((0x50000)) ] || { echo "::error::dashboard files do not fit the spiffs partition"; exit 1; }
+          APP=$(stat -c%s dist/esp32dev-firmware.bin); MERGED=$(stat -c%s dist/esp32dev-merged.bin)
+          echo "firmware: $APP bytes (max $((0x350000)))"
+          echo "merged:   $MERGED bytes (max $((4*1024*1024)))"
+          [ "$APP" -le $((0x350000)) ] || { echo "::error::firmware does not fit the factory partition"; exit 1; }
+          [ "$MERGED" -le $((4*1024*1024)) ] || { echo "::error::merged image exceeds 4MB flash"; exit 1; }
 
-      - name: Name the artifacts
+      - name: Name the files
         run: |
           NAME="esp32-wifi-repeater-${GITHUB_REF_NAME//\//-}"
-          cp dist/esp32dev-merged.bin "$NAME.bin"              # first flash over USB, at offset 0x0
-          cp dist/ota-firmware.bin "$NAME-ota-firmware.bin"    # Update over WiFi: firmware
-          cp dist/ota-ui.bin "$NAME-ota-ui.bin"                # Update over WiFi: dashboard files
-          for f in "$NAME.bin" "$NAME-ota-firmware.bin" "$NAME-ota-ui.bin"; do sha256sum "$f" > "$f.sha256"; done
+          cp dist/esp32dev-merged.bin     "$NAME-first-flash-0x0.bin"          # new board, whole flash
+          cp dist/esp32dev-firmware.bin   "$NAME-firmware-0x20000.bin"         # every update
+          cp dist/esp32dev-bootloader.bin "$NAME-bootloader-0x1000.bin"        # with the next two: move a board
+          cp dist/esp32dev-partitions.bin "$NAME-partitions-0x8000.bin"        # from the old layout, keeping settings
+          for f in "$NAME"-*.bin; do sha256sum "$f" > "$f.sha256"; done
           echo "ARTIFACT=$NAME" >> "$GITHUB_ENV"
 
       - name: Upload build artifact
@@ -82,14 +73,32 @@ jobs:
         with:
           name: firmware
           path: |
-            ${{ env.ARTIFACT }}*.bin
-            ${{ env.ARTIFACT }}*.bin.sha256
+            ${{ env.ARTIFACT }}-*.bin
+            ${{ env.ARTIFACT }}-*.bin.sha256
 
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            ${{ env.ARTIFACT }}*.bin
-            ${{ env.ARTIFACT }}*.bin.sha256
+            ${{ env.ARTIFACT }}-*.bin
+            ${{ env.ARTIFACT }}-*.bin.sha256
           generate_release_notes: true
+
+      - name: Move the "latest" tag
+        if: github.ref == 'refs/heads/master'
+        run: |
+          git tag -f latest
+          git push -f origin latest
+
+      - name: Rolling "latest" pre-release
+        if: github.ref == 'refs/heads/master'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Latest build (master)
+          prerelease: true
+          body: "Rolling build of the newest master commit. New board: first-flash-0x0. Update: firmware-0x20000 only."
+          files: |
+            ${{ env.ARTIFACT }}-*.bin
+            ${{ env.ARTIFACT }}-*.bin.sha256

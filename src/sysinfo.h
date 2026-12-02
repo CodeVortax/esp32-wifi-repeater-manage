@@ -6,7 +6,7 @@ struct SysInfo {
     uint32_t heapTotal, heapFree, heapMin, heapMaxBlock;   // RAM
     uint32_t flashChip;                                     // whole flash chip
     uint32_t appSlot, appUsed;                              // the running firmware and the slot it lives in
-    uint32_t spiffsTotal, spiffsUsed;                       // dashboard files
+    uint32_t storeTotal, storeUsed;                         // the storage partition (counters)
     uint32_t nvsTotal, nvsUsed;                             // saved settings, counters, hosts file
     uint32_t cpuMHz;
 };

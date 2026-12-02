@@ -243,8 +243,7 @@ AdVerdict adblock_verdict(const char *domain, const UserLists &u, bool listOn, c
 #include <Preferences.h>
 #include <nvs.h>
 
-// The hosts file lives in NVS, not in the SPIFFS: an "update dashboard files" upload rewrites the
-// whole SPIFFS and would delete it, while NVS survives every update. NVS also writes a blob
+// The hosts file lives in NVS, which survives every firmware update. NVS also writes a blob
 // atomically (the old one stays valid until the new one is complete).
 #define NVS_NS   "adblock"
 #define NVS_KEY  "hosts"

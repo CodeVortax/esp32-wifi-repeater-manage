@@ -62,7 +62,8 @@ Everything runs on the chip. There is no cloud, no account and no app to install
 - **Named users** ("User 1, 2 ..." and your own names) with usage per category and per app (YouTube, TikTok, Facebook, WhatsApp, Telegram, Google, Snapchat ...). Teach it new domains from the dashboard.
 - **Ad / tracker / site blocking** (built-in 18 KB list + your own hosts file), a choice of filtering DNS (Cloudflare Family, AdGuard ...), an **Internet off** switch, usage by hour, when each app was used, top sites per user, memory and flash figures.
 - **Speed limits** for the whole network, a default per user, and per user.
-- **Update over WiFi**: send `ota-firmware.bin` or `ota-ui.bin` from System > Update. A bad firmware rolls back by itself.
+- **One firmware slot + a storage partition**: updates are one file flashed at `0x20000`; settings and usage counters are never touched. The dashboard is inside the firmware. See [Flashing](docs/guides/flashing.md).
+- **Backup and restore** of names, limits, speeds and the whitelist (System page), and `http://repeater.local` instead of an IP.
 - **Domain log** of the latest lookups, per client.
 - **Ping** from the repeater, without freezing anything.
 - **Telegram bot** for status, block, unblock, whitelist, quota and ping.
@@ -162,7 +163,7 @@ Only the chat ID you saved can control the repeater.
 
 - ESP32, Arduino-ESP32 3.3 on ESP-IDF 5.5 via [pioarduino](https://github.com/pioarduino/platform-espressif32), pinned
 - ESPAsyncWebServer + AsyncTCP, ArduinoJson 7, UniversalTelegramBot
-- lwIP NAPT, NVS (`Preferences`), SPIFFS for the web UI
+- lwIP NAPT, NVS (`Preferences`), a raw wear-levelled `storage` partition for the counters, gzipped web UI compiled into the firmware
 - One dependency-free HTML file for the dashboard (no CDN, works offline)
 - GitHub Actions builds the merged image on every push and pull request
 

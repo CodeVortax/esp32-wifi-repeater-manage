@@ -1,5 +1,5 @@
 #include "sysinfo.h"
-#include <SPIFFS.h>
+#include "blockstore.h"
 #include <nvs.h>
 #include <esp_ota_ops.h>
 
@@ -13,8 +13,8 @@ void sysinfo_get(SysInfo &o) {
     const esp_partition_t *run = esp_ota_get_running_partition();
     o.appSlot      = run ? run->size : 0;
     o.appUsed      = ESP.getSketchSize();
-    o.spiffsTotal  = SPIFFS.totalBytes();
-    o.spiffsUsed   = SPIFFS.usedBytes();
+    o.storeTotal   = store_total();
+    o.storeUsed    = store_used();
     nvs_stats_t st;
     if (nvs_get_stats(nullptr, &st) == ESP_OK) {
         o.nvsTotal = st.total_entries * 32;                 // an NVS entry is 32 bytes

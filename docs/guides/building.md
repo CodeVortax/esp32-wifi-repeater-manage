@@ -9,16 +9,15 @@
 
 ```bash
 ./build.sh            # compile only
-./build.sh merge      # firmware + web UI -> dist/esp32dev-merged.bin
-./build.sh bin        # merge, then copy to your phone's Downloads (Termux)
-./build.sh ota        # copy ota-firmware.bin and ota-ui.bin to Downloads (Termux)
-./build.sh upload     # flash the firmware over USB
-./build.sh uploadfs   # upload the web UI (data/) over USB
+./build.sh merge      # -> dist/esp32dev-merged.bin (new board, 0x0) and dist/esp32dev-firmware.bin (updates, 0x20000)
+./build.sh bin        # merge, then copy the merged file to your phone's Downloads (Termux)
+./build.sh update     # merge, then copy the update file (flash at 0x20000) to Downloads (Termux)
+./build.sh upload     # compile + flash over USB
 ./build.sh monitor    # serial monitor
 ./build.sh clean
 ```
 
-`./build.sh merge` runs `pio run -t webflash`. It builds the firmware and the SPIFFS image, then merges bootloader, partition table, app and web UI into **one file** that you flash at `0x0`. A `.sha256` file is written next to it. Offsets and flash size come from the board and `partitions.csv`, so there is nothing to edit when you change the partition table.
+`./build.sh merge` runs `pio run -t webflash`. It builds the firmware (the dashboard pages are gzipped into it by `scripts/embed_ui.py`) and writes the merged first-flash file, the update file and the three pieces used to move a board from the old layout. A `.sha256` file is written next to it. Offsets and flash size come from the board and `partitions.csv`, so there is nothing to edit when you change the partition table.
 
 ## Pinned versions
 

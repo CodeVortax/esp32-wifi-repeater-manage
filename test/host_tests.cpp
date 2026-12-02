@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstring>
 #include <vector>
+#include "blockring.h"
 #include <string>
 
 static int failures = 0, checks = 0;
@@ -440,6 +441,110 @@ static void testBlockedReply() {
     CHECK(dns_buildBlocked(q.data(), (int)q.size(), out, 20) == 0);
 }
 
+
+// ---- storage ring: a RAM "flash" that can lose power at any byte ----
+struct RamFlash {
+    std::vector<uint8_t> mem;
+    long budget = -1;                       // bytes that may still be written before "power is cut"; -1 = no cut
+    bool failErase = false;
+    explicit RamFlash(size_t sectors) : mem(sectors * RING_SECTOR, 0xFF) {}
+};
+static bool rfRead(void *c, uint32_t off, void *dst, size_t len) {
+    RamFlash *f = (RamFlash *)c; if (off + len > f->mem.size()) return false;
+    memcpy(dst, f->mem.data() + off, len); return true;
+}
+static bool rfWrite(void *c, uint32_t off, const void *src, size_t len) {
+    RamFlash *f = (RamFlash *)c; if (off + len > f->mem.size()) return false;
+    const uint8_t *s = (const uint8_t *)src;
+    for (size_t i = 0; i < len; i++) {
+        if (f->budget == 0) return false;                       // power cut in the middle of the write
+        if (f->budget > 0) f->budget--;
+        f->mem[off + i] &= s[i];                                // real flash can only clear bits
+    }
+    return true;
+}
+static bool rfErase(void *c, uint32_t off, size_t len) {
+    RamFlash *f = (RamFlash *)c;
+    if (f->failErase || off % RING_SECTOR || len != RING_SECTOR || off + len > f->mem.size()) return false;
+    if (f->budget == 0) return false;
+    memset(f->mem.data() + off, 0xFF, len); return true;
+}
+static std::vector<uint8_t> blobOf(int n, int len) {
+    std::vector<uint8_t> v(len);
+    for (int i = 0; i < len; i++) v[i] = (uint8_t)(n * 31 + i * 7);
+    return v;
+}
+static void testRing() {
+    RingStream s = {2, 2, 5};                     // 5 slots of 2 sectors starting at sector 2
+    RamFlash fl(16);
+    FlashOps ops = {&fl, rfRead, rfWrite, rfErase};
+    RingState st = {};
+    uint8_t buf[8192]; size_t got = 0;
+
+    CHECK(!ring_read(ops, s, st, buf, sizeof(buf), got));                // empty ring
+    for (int n = 1; n <= 23; n++) {                                      // 23 saves wrap the 5-slot ring several times
+        auto b = blobOf(n, 1000 + n * 13);                               // odd lengths: tail padding
+        CHECK(ring_write(ops, s, st, b.data(), b.size()));
+        RingState fresh = {};                                            // a "reboot": nothing remembered
+        CHECK(ring_read(ops, s, fresh, buf, sizeof(buf), got));
+        CHECK(got == b.size() && memcmp(buf, b.data(), got) == 0);
+    }
+    RingState fresh = {};
+    auto last = blobOf(23, 1000 + 23 * 13);
+    CHECK(ring_read(ops, s, fresh, buf, sizeof(buf), got) && got == last.size());
+    auto nxt = blobOf(24, 500);
+    CHECK(ring_write(ops, s, fresh, nxt.data(), nxt.size()));            // numbering continues after a reboot
+    RingState again = {};
+    CHECK(ring_read(ops, s, again, buf, sizeof(buf), got) && got == nxt.size() && memcmp(buf, nxt.data(), got) == 0);
+
+    std::vector<uint8_t> huge(ring_capacity(s) + 1, 1);
+    CHECK(!ring_write(ops, s, again, huge.data(), huge.size()));         // too big is refused, not truncated
+    CHECK(ring_read(ops, s, again, buf, sizeof(buf), got) && got == nxt.size());
+
+    // Corrupt the newest slot: the previous snapshot is used instead.
+    RingState c = {};
+    ring_scan(ops, s, c);
+    fl.mem[ring_slotOff(s, c.lastSlot) + sizeof(RingHdr) + 3] ^= 0x55;
+    RingState after = {};
+    auto prev = blobOf(23, 1000 + 23 * 13);
+    CHECK(ring_read(ops, s, after, buf, sizeof(buf), got) && got == prev.size() && memcmp(buf, prev.data(), got) == 0);
+
+    // A cut at EVERY byte of a save must leave either the old or the new snapshot, never garbage.
+    for (long cut = 0; cut < 2300; cut += 7) {
+        RamFlash f2(16);
+        FlashOps o2 = {&f2, rfRead, rfWrite, rfErase};
+        RingState a = {};
+        auto oldB = blobOf(1, 1500), newB = blobOf(2, 1777);
+        CHECK(ring_write(o2, s, a, oldB.data(), oldB.size()));
+        f2.budget = cut;
+        bool ok = ring_write(o2, s, a, newB.data(), newB.size());
+        f2.budget = -1;
+        RingState r = {};
+        bool rd = ring_read(o2, s, r, buf, sizeof(buf), got);
+        CHECK(rd);
+        if (rd) {
+            bool isOld = got == oldB.size() && memcmp(buf, oldB.data(), got) == 0;
+            bool isNew = got == newB.size() && memcmp(buf, newB.data(), got) == 0;
+            CHECK(isOld || isNew);
+            if (ok) CHECK(isNew);
+        }
+        auto again2 = blobOf(3, 900);                                     // and the ring keeps working afterwards
+        CHECK(ring_write(o2, s, r, again2.data(), again2.size()));
+        RingState r2 = {};
+        CHECK(ring_read(o2, s, r2, buf, sizeof(buf), got) && got == again2.size() && memcmp(buf, again2.data(), got) == 0);
+    }
+
+    // A sector that refuses to erase: the save fails, the old snapshot survives.
+    RamFlash f3(16); FlashOps o3 = {&f3, rfRead, rfWrite, rfErase};
+    RingState e = {}; auto b1 = blobOf(5, 700), b2 = blobOf(6, 800);
+    CHECK(ring_write(o3, s, e, b1.data(), b1.size()));
+    f3.failErase = true;
+    CHECK(!ring_write(o3, s, e, b2.data(), b2.size()));
+    f3.failErase = false;
+    RingState e2 = {};
+    CHECK(ring_read(o3, s, e2, buf, sizeof(buf), got) && got == b1.size() && memcmp(buf, b1.data(), got) == 0);
+}
+
 int main() {
     testClassify();
     testCustomRules();
@@ -453,6 +558,7 @@ int main() {
     testHosts();
     testSetRule();
     testBlockedReply();
+    testRing();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

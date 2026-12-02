@@ -1,0 +1,74 @@
+#include "blockstore.h"
+#include "blockring.h"
+#include <esp_partition.h>
+#include <freertos/semphr.h>
+
+#define STORE_SUBTYPE 0x99
+
+// 128 sectors of 4 KB. Sizes are chosen for MAX_TRACKED_DEVICES = 16 with room to spare:
+//   cfg  ~0.9 KB  1 sector  x 16 slots   (written when you change a name / limit)
+//   use  ~4 KB    2 sectors x 28 slots   (written at most once a minute, only when changed)
+//   hrs  ~10 KB   3 sectors x 18 slots   (hourly picture)
+static const RingStream STREAMS[STORE_COUNT] = {
+    {0,  1, 16},
+    {16, 2, 28},
+    {72, 3, 18},
+};
+
+static const esp_partition_t *part = nullptr;
+static SemaphoreHandle_t lock = nullptr;
+static RingState state[STORE_COUNT];
+static uint32_t lastLen[STORE_COUNT];
+
+static bool opRead(void *, uint32_t off, void *dst, size_t len) {
+    return esp_partition_read(part, off, dst, len) == ESP_OK;
+}
+static bool opWrite(void *, uint32_t off, const void *src, size_t len) {
+    return esp_partition_write(part, off, src, len) == ESP_OK;
+}
+static bool opErase(void *, uint32_t off, size_t len) {
+    bool ok = esp_partition_erase_range(part, off, len) == ESP_OK;
+    vTaskDelay(1);                       // a sector erase stalls flash for a while: let the other tasks run
+    return ok;
+}
+static const FlashOps OPS = {nullptr, opRead, opWrite, opErase};
+
+bool store_begin() {
+    if (!lock) lock = xSemaphoreCreateMutex();
+    part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, (esp_partition_subtype_t)STORE_SUBTYPE, "storage");
+    if (!part) { Serial.println("[STORE] no \"storage\" partition - falling back to NVS"); return false; }
+    uint32_t need = 0;
+    for (int i = 0; i < STORE_COUNT; i++) {
+        uint32_t end = (STREAMS[i].firstSector + (uint32_t)STREAMS[i].slotSectors * STREAMS[i].slotCount) * RING_SECTOR;
+        if (end > need) need = end;
+    }
+    if (part->size < need) { Serial.println("[STORE] partition too small - falling back to NVS"); part = nullptr; return false; }
+    Serial.printf("[STORE] storage partition %u KB at 0x%x\n", (unsigned)(part->size / 1024), (unsigned)part->address);
+    return true;
+}
+
+bool store_available() { return part != nullptr; }
+uint32_t store_total()  { return part ? part->size : 0; }
+uint32_t store_used()   { uint32_t n = 0; for (int i = 0; i < STORE_COUNT; i++) n += lastLen[i]; return n; }
+
+bool store_put(StoreId id, const void *data, size_t len) {
+    if (!part || id >= STORE_COUNT) return false;
+    xSemaphoreTake(lock, portMAX_DELAY);
+    bool ok = ring_write(OPS, STREAMS[id], state[id], data, len);
+    if (ok) lastLen[id] = (uint32_t)len;
+    xSemaphoreGive(lock);
+    return ok;
+}
+
+uint8_t *store_get(StoreId id, size_t &len) {
+    if (!part || id >= STORE_COUNT) return nullptr;
+    size_t cap = ring_capacity(STREAMS[id]);
+    uint8_t *buf = (uint8_t *)malloc(cap);
+    if (!buf) return nullptr;
+    xSemaphoreTake(lock, portMAX_DELAY);
+    bool ok = ring_read(OPS, STREAMS[id], state[id], buf, cap, len);
+    xSemaphoreGive(lock);
+    if (!ok) { free(buf); return nullptr; }
+    lastLen[id] = (uint32_t)len;
+    return buf;
+}

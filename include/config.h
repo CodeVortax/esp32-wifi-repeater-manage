@@ -1,6 +1,7 @@
 #pragma once
 
-#define FW_VERSION               "0.4.0-beta"
+#define FW_VERSION               "0.5.0-beta"
+#define MDNS_HOSTNAME            "repeater"      // reachable as http://repeater.local
 
 // These are only the FIRST-BOOT defaults. After the first boot everything
 // below marked (NVS) lives in flash and is changed from the Settings page.
@@ -72,7 +73,9 @@
 // ---------------- Telegram (NVS) ----------------
 #define TELEGRAM_BOT_TOKEN       "YOUR_BOT_TOKEN"
 #define TELEGRAM_CHAT_ID         "YOUR_CHAT_ID"
-#define TELEGRAM_POLL_MS         3000
+#define TELEGRAM_POLL_MS         1500   // pause between long polls (a failed poll never spins faster)
+#define TELEGRAM_LONG_POLL_S     10     // Telegram holds the request open this long: far fewer TLS handshakes
+#define TELEGRAM_VERIFY_TLS      1      // 1 = check Telegram's certificate; set 0 only if the bot cannot connect
 
 // ---------------- Recovery ----------------
 // Hold the BOOT button (GPIO0) this long while running to wipe the saved

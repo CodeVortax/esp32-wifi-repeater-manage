@@ -7,6 +7,7 @@
 #include <esp_timer.h>
 #include <esp_crc.h>
 #include <Preferences.h>
+#include "blockstore.h"
 #include <time.h>
 
 extern "C" {
@@ -88,9 +89,13 @@ static bool parseMac(const char *s, uint8_t *out) {
 
 // ---- slot table (call with `mux` held) -------------------------------------
 
+static int lastSlotHint = 0;     // packets arrive in runs from one phone: look at its slot first
+
 static int findSlotLocked(const uint8_t *mac) {
+    int h = lastSlotHint;
+    if (h < MAX_TRACKED_DEVICES && devices[h].active && memcmp(devices[h].mac, mac, 6) == 0) return h;
     for (int i = 0; i < MAX_TRACKED_DEVICES; i++)
-        if (devices[i].active && memcmp(devices[i].mac, mac, 6) == 0) return i;
+        if (devices[i].active && memcmp(devices[i].mac, mac, 6) == 0) { lastSlotHint = i; return i; }
     return -1;
 }
 
@@ -312,6 +317,17 @@ static volatile uint32_t saveFailures = 0;     // writes that did not reach flas
 static uint32_t          lastCfgTry   = 0;
 uint32_t quota_saveFailures() { return saveFailures; }
 
+// One place for "write this blob": the storage partition when the board has it, otherwise the
+// old NVS blob (a board that was not moved to the new partition table keeps working).
+static bool persist(StoreId id, const char *legacyKey, const uint8_t *buf, size_t bytes) {
+    if (store_available()) return store_put(id, buf, bytes);
+    Preferences p;
+    p.begin(NVS_QUOTA_NAMESPACE, false);
+    size_t w = p.putBytes(legacyKey, buf, bytes);
+    p.end();
+    return w == bytes;
+}
+
 static void saveCfg() {
     lastCfgTry = millis();
     CfgRec *recs = (CfgRec *)calloc(MAX_TRACKED_DEVICES, sizeof(CfgRec));
@@ -342,12 +358,9 @@ static void saveCfg() {
         h.crc = esp_crc32_le(0, (const uint8_t *)recs, n * sizeof(CfgRec));
         memcpy(buf, &h, sizeof(h));
         memcpy(buf + sizeof(h), recs, n * sizeof(CfgRec));
-        Preferences p;
-        p.begin(NVS_QUOTA_NAMESPACE, false);
-        size_t w = p.putBytes("cfg3", buf, bytes);
-        p.end();
+        bool saved = persist(STORE_CFG, "cfg3", buf, bytes);
         free(buf);
-        if (w != bytes) { saveFailures++; portENTER_CRITICAL(&mux); cfgDirty = true; portEXIT_CRITICAL(&mux); }
+        if (!saved) { saveFailures++; portENTER_CRITICAL(&mux); cfgDirty = true; portEXIT_CRITICAL(&mux); }
     } else {
         portENTER_CRITICAL(&mux); cfgDirty = true; portEXIT_CRITICAL(&mux);      // try again later
     }
@@ -382,12 +395,9 @@ static void saveUse(int32_t dayKey) {
         h.crc = esp_crc32_le(0, (const uint8_t *)recs, n * sizeof(UseRec));
         memcpy(buf, &h, sizeof(h));
         memcpy(buf + sizeof(h), recs, n * sizeof(UseRec));
-        Preferences p;
-        p.begin(NVS_QUOTA_NAMESPACE, false);
-        size_t w = p.putBytes("use3", buf, bytes);
-        p.end();
+        bool saved = persist(STORE_USE, "use3", buf, bytes);
         free(buf);
-        if (w != bytes) { saveFailures++; portENTER_CRITICAL(&mux); useDirty = true; portEXIT_CRITICAL(&mux); }
+        if (!saved) { saveFailures++; portENTER_CRITICAL(&mux); useDirty = true; portEXIT_CRITICAL(&mux); }
     } else {
         portENTER_CRITICAL(&mux); useDirty = true; portEXIT_CRITICAL(&mux);
     }
@@ -429,12 +439,9 @@ static void saveHours(int32_t dayKey) {
         h.crc = esp_crc32_le(0, (const uint8_t *)recs, n * sizeof(HrRec));
         memcpy(buf, &h, sizeof(h));
         memcpy(buf + sizeof(h), recs, n * sizeof(HrRec));
-        Preferences p;
-        p.begin(NVS_QUOTA_NAMESPACE, false);
-        size_t w = p.putBytes("hr3", buf, bytes);
-        p.end();
+        bool saved = persist(STORE_HRS, "hr3", buf, bytes);
         free(buf);
-        if (w != bytes) { saveFailures++; hourDirty = true; }
+        if (!saved) { saveFailures++; hourDirty = true; }
     } else {
         hourDirty = true;
     }
@@ -442,13 +449,10 @@ static void saveHours(int32_t dayKey) {
 }
 
 // Reads a blob and checks size, magic and CRC. Caller frees the result.
-static uint8_t *readBlob(Preferences &p, const char *key, uint32_t magic, size_t hdrSize, size_t recSize,
-                         uint16_t &count, uint32_t &crcStored) {
-    size_t bytes = p.getBytesLength(key);
-    if (bytes < hdrSize || bytes > hdrSize + MAX_TRACKED_DEVICES * recSize) return nullptr;
-    uint8_t *buf = (uint8_t *)malloc(bytes);
+static uint8_t *checkBlob(uint8_t *buf, size_t bytes, uint32_t magic, size_t hdrSize, size_t recSize,
+                          uint16_t &count, uint32_t &crcStored) {
     if (!buf) return nullptr;
-    if (p.getBytes(key, buf, bytes) != bytes) { free(buf); return nullptr; }
+    if (bytes < hdrSize || bytes > hdrSize + MAX_TRACKED_DEVICES * recSize) { free(buf); return nullptr; }
     uint32_t m; memcpy(&m, buf, 4);
     uint16_t c; memcpy(&c, buf + (magic == CFG_MAGIC ? 8 : 12), 2);
     memcpy(&crcStored, buf + 4, 4);
@@ -458,12 +462,26 @@ static uint8_t *readBlob(Preferences &p, const char *key, uint32_t magic, size_t
     return buf;
 }
 
+static uint8_t *readBlob(Preferences &p, StoreId id, const char *key, uint32_t magic, size_t hdrSize, size_t recSize,
+                         uint16_t &count, uint32_t &crcStored) {
+    size_t bytes = 0;
+    uint8_t *buf = store_get(id, bytes);                         // the storage partition first
+    buf = checkBlob(buf, bytes, magic, hdrSize, recSize, count, crcStored);
+    if (buf) return buf;
+    bytes = p.getBytesLength(key);                               // then the old NVS blob (before the move)
+    if (bytes < hdrSize || bytes > hdrSize + MAX_TRACKED_DEVICES * recSize) return nullptr;
+    buf = (uint8_t *)malloc(bytes);
+    if (!buf) return nullptr;
+    if (p.getBytes(key, buf, bytes) != bytes) { free(buf); return nullptr; }
+    return checkBlob(buf, bytes, magic, hdrSize, recSize, count, crcStored);
+}
+
 static int32_t loadFromNvs() {
     Preferences p;
     p.begin(NVS_QUOTA_NAMESPACE, false);     // read-write so a first boot does not log "nvs_open failed: NOT_FOUND"
 
     uint16_t count = 0; uint32_t crc = 0;
-    uint8_t *cfg = readBlob(p, "cfg3", CFG_MAGIC, sizeof(CfgHdr), sizeof(CfgRec), count, crc);
+    uint8_t *cfg = readBlob(p, STORE_CFG, "cfg3", CFG_MAGIC, sizeof(CfgHdr), sizeof(CfgRec), count, crc);
     if (cfg) {
         CfgHdr h; memcpy(&h, cfg, sizeof(h));
         portENTER_CRITICAL(&mux);
@@ -486,7 +504,7 @@ static int32_t loadFromNvs() {
     }
 
     int32_t day = -1;
-    uint8_t *use = readBlob(p, "use3", USE_MAGIC, sizeof(UseHdr), sizeof(UseRec), count, crc);
+    uint8_t *use = readBlob(p, STORE_USE, "use3", USE_MAGIC, sizeof(UseHdr), sizeof(UseRec), count, crc);
     if (use) {
         UseHdr h; memcpy(&h, use, sizeof(h));
         day = h.dayKey;
@@ -510,7 +528,7 @@ static int32_t loadFromNvs() {
     }
 
     // The hourly picture belongs to a day: ignore it when the counters are from another one.
-    uint8_t *hr = readBlob(p, "hr3", HR_MAGIC, sizeof(UseHdr), sizeof(HrRec), count, crc);
+    uint8_t *hr = readBlob(p, STORE_HRS, "hr3", HR_MAGIC, sizeof(UseHdr), sizeof(HrRec), count, crc);
     if (hr) {
         UseHdr h; memcpy(&h, hr, sizeof(h));
         if (h.dayKey == day && h.appCount == APP_COUNT) {
@@ -556,6 +574,7 @@ void quota_init() {
     memset(hourRem, 0, sizeof(hourRem));
     memset(hourApp, 0, sizeof(hourApp));
     memset(appHours, 0, sizeof(appHours));
+    store_begin();                       // finds the storage partition (falls back to NVS when missing)
     lastResetKey = loadFromNvs();
     apIpNet = (uint32_t)WiFi.softAPIP();
     WiFi.softAPmacAddress(ownMac[0]);
@@ -936,6 +955,20 @@ void quota_setNoticeEnabled(bool on) {
     p.begin(NVS_QUOTA_NAMESPACE, false);
     p.putBool("notice_on", on);
     p.end();
+}
+
+bool quota_ensureDevice(const char *macStr) {
+    uint8_t mac[6];
+    if (!parseMac(macStr, mac)) return false;
+    if (!memcmp(mac, ownMac[0], 6) || !memcmp(mac, ownMac[1], 6)) return false;     // this board is never a "user"
+    portENTER_CRITICAL(&mux);
+    int i = findSlotLocked(mac);
+    if (i < 0) {
+        i = findOrCreateLocked(mac);
+        if (i >= 0) { devices[i].lastSeenMs = 0; cfgDirty = true; }
+    }
+    portEXIT_CRITICAL(&mux);
+    return i >= 0;
 }
 
 bool quota_forget(const char *macStr) {

@@ -3,18 +3,17 @@ Adds the `webflash` target:
 
     pio run -t webflash
 
-It builds the firmware and the SPIFFS image (the web UI in data/), then merges
-bootloader + partition table + app + SPIFFS into ONE file:
+Layout: ONE firmware slot (partitions.csv: nvs, factory, storage, coredump). The dashboard is
+inside the firmware (scripts/embed_ui.py), so there is no web-UI image and no OTA slot.
 
-    dist/<env>-merged.bin
-
-Flash that single file at offset 0x0 (ESP Web Tools, esptool, ...). It also writes the two
-files used by Update over WiFi (dashboard > System > Update):
-
-    dist/ota-firmware.bin   the app only
-    dist/ota-ui.bin         the dashboard files only
-Every offset and size comes from the board and from the partition table, so
-changing partitions.csv or the board needs no edit here.
+Output in dist/:
+    <env>-merged.bin        bootloader + partition table + firmware as ONE file, flash at 0x0
+                            (brand new board; it also wipes the settings, because it covers all 4 MB)
+    <env>-firmware.bin      the firmware only -> flash at 0x20000 for every later update;
+                            settings, usage data and the storage partition are never touched
+    <env>-bootloader.bin    with the firmware, these three keep the settings when moving a board
+    <env>-partitions.bin    from the old dual-slot layout (see docs/guides/flashing.md)
+Every offset and size comes from the board and from partitions.csv.
 """
 import hashlib
 import subprocess
@@ -67,42 +66,7 @@ def find(name: str) -> Path:
     raise SystemExit(f"[webflash] {name} not found in {BUILD_DIR} - did the build fail?")
 
 
-def ensure_spiffs() -> None:
-    """Build the web-UI image (data/ -> spiffs.bin) unless it is up to date.
-
-    Done here instead of through a SCons target dependency: that dependency did
-    not run reliably on pioarduino, which left spiffs.bin missing."""
-    data_dir = PROJECT_DIR / "data"
-    image = BUILD_DIR / "spiffs.bin"
-    if not data_dir.is_dir():
-        raise SystemExit("[webflash] no data/ folder, nothing to build the web UI from")
-    newest = max((f.stat().st_mtime for f in data_dir.rglob("*") if f.is_file()), default=0)
-    if image.exists() and image.stat().st_mtime >= newest:
-        print("[webflash] spiffs.bin is up to date")
-        return
-    print("[webflash] building the web UI image (buildfs)...")
-    python = env.subst("$PYTHONEXE")                            # noqa: F821
-    subprocess.check_call([python, "-m", "platformio", "run", "-d", str(PROJECT_DIR),
-                           "-e", PIOENV, "-t", "buildfs"])
-
-
-def find_boot_app0():
-    """boot_app0.bin makes the bootloader start app0 (it lives in otadata)."""
-    for root in (BUILD_DIR,):
-        for hit in root.rglob("boot_app0.bin"):
-            return hit
-    try:
-        pkg = env.PioPlatform().get_package_dir("framework-arduinoespressif32")   # noqa: F821
-        cand = Path(pkg) / "tools" / "partitions" / "boot_app0.bin"
-        if cand.exists():
-            return cand
-    except Exception:
-        pass
-    return None
-
-
 def merge(*_args, **_kwargs):
-    ensure_spiffs()
     board = env.BoardConfig()                                   # noqa: F821
     chip = board.get("build.mcu", "esp32").lower()
     flash_size = board.get("upload.flash_size", "4MB")
@@ -112,32 +76,18 @@ def merge(*_args, **_kwargs):
 
     csv_path = PROJECT_DIR / env.GetProjectOption("board_build.partitions")   # noqa: F821
     parts = read_partitions(csv_path)
-    for needed in ("app0", "spiffs"):
+    for needed in ("factory", "storage"):
         if needed not in parts:
             raise SystemExit(f"[webflash] partition '{needed}' missing in {csv_path.name}")
+    app_offset, app_size = parts["factory"]
 
     # The 2nd-stage bootloader lives at 0x1000 on ESP32/ESP32-S2, 0x0 on newer chips.
     bootloader_offset = 0x1000 if chip in ("esp32", "esp32s2") else 0x2000 if chip == "esp32c5" else 0x0
     fw_path = find("firmware.bin")
-    fs_path = find("spiffs.bin")
-    if fw_path.stat().st_size > parts["app0"][1]:
-        raise SystemExit(f"[webflash] firmware ({fw_path.stat().st_size} B) is bigger than the app0 partition ({parts['app0'][1]} B)")
-    pieces = [
-        (bootloader_offset, find("bootloader.bin")),
-        (0x8000, find("partitions.bin")),
-        (parts["app0"][0], fw_path),
-        (parts["spiffs"][0], fs_path),
-    ]
-
-    boot_app0 = find_boot_app0()
-    if boot_app0 and "otadata" in parts:
-        pieces.insert(2, (parts["otadata"][0], boot_app0))
-    else:
-        print("[webflash] note: boot_app0.bin not found, otadata left blank (the bootloader still starts app0)")
-
-    spiffs_size = [p for o, p in pieces if o == parts["spiffs"][0]][0].stat().st_size
-    if spiffs_size > parts["spiffs"][1]:
-        raise SystemExit(f"[webflash] web UI image ({spiffs_size} B) is bigger than the spiffs partition")
+    if fw_path.stat().st_size > app_size:
+        raise SystemExit(f"[webflash] firmware ({fw_path.stat().st_size} B) is bigger than the factory partition ({app_size} B)")
+    boot_path, part_path = find("bootloader.bin"), find("partitions.bin")
+    pieces = [(bootloader_offset, boot_path), (0x8000, part_path), (app_offset, fw_path)]
 
     DIST_DIR.mkdir(parents=True, exist_ok=True)
     out = DIST_DIR / f"{PIOENV}-merged.bin"
@@ -168,11 +118,12 @@ def merge(*_args, **_kwargs):
         return dst
 
     publish(out, out.name)
-    ota_fw = publish(fw_path, "ota-firmware.bin")
-    ota_ui = publish(fs_path, "ota-ui.bin")
-    print(f"[webflash] OK -> {out}  ({out.stat().st_size} bytes)")
-    print(f"[webflash] update over WiFi: {ota_fw.name} ({ota_fw.stat().st_size} B), {ota_ui.name} ({ota_ui.stat().st_size} B)")
-    print(f"[webflash] flash it at offset 0x0:  esptool.py write_flash 0x0 {out.name}")
+    fw = publish(fw_path, f"{PIOENV}-firmware.bin")
+    publish(boot_path, f"{PIOENV}-bootloader.bin")
+    publish(part_path, f"{PIOENV}-partitions.bin")
+    print(f"[webflash] OK -> {out}  ({out.stat().st_size} bytes), firmware {fw.stat().st_size} of {app_size} bytes")
+    print(f"[webflash] new board:   esptool.py write_flash 0x0 {out.name}")
+    print(f"[webflash] every update: esptool.py write_flash 0x{app_offset:X} {fw.name}")
     sys.stdout.flush()
 
 
@@ -181,5 +132,5 @@ env.AddCustomTarget(                                            # noqa: F821
     dependencies=["buildprog"],
     actions=[merge],
     title="WebFlash",
-    description="Build firmware + web UI and merge them into dist/<env>-merged.bin",
+    description="Build the firmware (dashboard included) and write dist/<env>-merged.bin + the update files",
 )

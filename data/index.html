@@ -165,7 +165,7 @@ const I18N = {
   wifi:'WiFi',staSsid:'Home WiFi name',staPass:'Home WiFi password',apSsid:'Repeater name',apPass:'Repeater password',adminPass:'Dashboard password',tgToken:'Telegram bot token',tgChat:'Telegram chat ID',
   keepBlank:'Leave blank to keep the current value.',saveReboot:'Save (reboots if changed)',language:'Language',
   version:'Version',uptime:'Uptime',freeMem:'Free memory',ping:'Ping test',run:'Run',pingHost:'Host (blank = 8.8.8.8)',
-  update:'Update over WiFi',updFw:'Firmware (ota-firmware.bin)',updUi:'Dashboard files (ota-ui.bin)',upload:'Upload',
+  backup:'Backup and restore',exportBtn:'Download settings',importBtn:'Restore from file',backupNote:'Saves names, limits, speeds and the whitelist. Passwords and the Telegram token are not included.',importDone:'Settings restored.',resetWhy:'Last restart',upload:'Upload',
   updNote:'Pick the file, upload, and the repeater restarts by itself. If the new firmware fails to start 3 times it returns to the previous one.',
   uploading:'Uploading...',updDone:'Done. Restarting...',reboot:'Reboot',rebootAsk:'Reboot the repeater?',logout:'Sign out',
   defPass:'You are still using the default dashboard password. Change it in Settings.',
@@ -179,7 +179,7 @@ const I18N = {
   hostsTitle:'Your hosts file',hostsHelp:'One rule per line. Understood: 0.0.0.0 example.com, 127.0.0.1 example.com, example.com, ||example.com^ and @@example.com (always allow). # starts a comment. Allow rules beat every block rule.',
   hostsImport:'Import file...',hostsSave:'Save file',hostsSaved:'Saved: {b} blocks, {a} allows, {i} lines ignored.',hostsFull:' The list is full, extra names were dropped.',
   hostsUsed:'used',ads:'ads blocked',weak:'weak signal',signalDbm:'Signal',
-  memory:'Memory and storage',ram:'RAM',appFlash:'Firmware slot',files:'Dashboard files',saved_:'Saved data',chip:'Flash chip',largest:'largest free block',lowest:'lowest ever',
+  memory:'Memory and storage',ram:'RAM',appFlash:'Firmware slot',files:'Storage partition',saved_:'Saved data',chip:'Flash chip',largest:'largest free block',lowest:'lowest ever',
   radio:'WiFi range',txLevel:'Transmit power',tx0:'Maximum (19.5 dBm)',tx1:'High (17 dBm)',tx2:'Medium (13 dBm)',tx3:'Low (8.5 dBm)',
   radioHint:'Maximum reaches furthest. If the board restarts by itself on a weak USB charger or cable, lower it. Best range: put the repeater between the router and the devices, in the open and high up, and add an external antenna if your board has a connector.',
   saveFail:'Saving to flash failed {n} time(s). Free some space (System > Memory) or restart.',lowMemWarn:'Memory is very low. Some pages may be slow.',
@@ -212,7 +212,7 @@ const I18N = {
   wifi:'الواي فاي',staSsid:'اسم واي فاي المنزل',staPass:'كلمة مرور واي فاي المنزل',apSsid:'اسم الريبيتر',apPass:'كلمة مرور الريبيتر',adminPass:'كلمة مرور اللوحة',tgToken:'توكن بوت تيليجرام',tgChat:'معرّف محادثة تيليجرام',
   keepBlank:'اتركه فارغًا للإبقاء على القيمة الحالية.',saveReboot:'حفظ (يعيد التشغيل عند التغيير)',language:'اللغة',
   version:'الإصدار',uptime:'مدة التشغيل',freeMem:'الذاكرة الحرة',ping:'اختبار Ping',run:'تشغيل',pingHost:'المضيف (فارغ = 8.8.8.8)',
-  update:'التحديث عبر الواي فاي',updFw:'البرنامج (ota-firmware.bin)',updUi:'ملفات اللوحة (ota-ui.bin)',upload:'رفع',
+  backup:'النسخ الاحتياطي والاستعادة',exportBtn:'تنزيل الإعدادات',importBtn:'استعادة من ملف',backupNote:'يحفظ الأسماء والحدود والسرعات والقائمة البيضاء. لا يشمل كلمات المرور ولا رمز تيليجرام.',importDone:'تمت استعادة الإعدادات.',resetWhy:'سبب آخر إعادة تشغيل',upload:'رفع',
   updNote:'اختر الملف وارفعه وسيعيد الريبيتر التشغيل تلقائيًا. إذا فشل البرنامج الجديد في الإقلاع 3 مرات يعود إلى السابق.',
   uploading:'جارٍ الرفع...',updDone:'تم. جارٍ إعادة التشغيل...',reboot:'إعادة التشغيل',rebootAsk:'إعادة تشغيل الريبيتر؟',logout:'تسجيل الخروج',
   defPass:'ما زلت تستخدم كلمة مرور اللوحة الافتراضية. غيّرها من الإعدادات.',
@@ -226,7 +226,7 @@ const I18N = {
   hostsTitle:'ملف الحظر الخاص بك',hostsHelp:'قاعدة في كل سطر. المدعوم: 0.0.0.0 example.com و 127.0.0.1 example.com و example.com و ||example.com^ و @@example.com (سماح دائم). علامة # تبدأ تعليقًا. قواعد السماح تتغلب على كل قواعد الحظر.',
   hostsImport:'استيراد ملف...',hostsSave:'حفظ الملف',hostsSaved:'تم الحفظ: {b} حظر، {a} سماح، {i} أسطر متجاهلة.',hostsFull:' القائمة ممتلئة وتم إسقاط الأسماء الزائدة.',
   hostsUsed:'مستخدم',ads:'إعلان محظور',weak:'إشارة ضعيفة',signalDbm:'الإشارة',
-  memory:'الذاكرة والتخزين',ram:'الذاكرة RAM',appFlash:'خانة البرنامج',files:'ملفات اللوحة',saved_:'البيانات المحفوظة',chip:'شريحة الفلاش',largest:'أكبر كتلة حرة',lowest:'أدنى قيمة',
+  memory:'الذاكرة والتخزين',ram:'الذاكرة RAM',appFlash:'خانة البرنامج',files:'قسم التخزين',saved_:'البيانات المحفوظة',chip:'شريحة الفلاش',largest:'أكبر كتلة حرة',lowest:'أدنى قيمة',
   radio:'مدى الواي فاي',txLevel:'قوة الإرسال',tx0:'أقصى (19.5 dBm)',tx1:'عالية (17 dBm)',tx2:'متوسطة (13 dBm)',tx3:'منخفضة (8.5 dBm)',
   radioHint:'الأقصى يصل لأبعد مدى. إذا أعادت اللوحة التشغيل وحدها مع شاحن أو كابل USB ضعيف فخفّضها. أفضل مدى: ضع الريبيتر بين الراوتر والأجهزة، في مكان مفتوح ومرتفع، وأضف هوائي خارجي إن كانت لوحتك تحتوي على موصل.',
   saveFail:'فشل الحفظ في الفلاش {n} مرة. حرّر مساحة (النظام > الذاكرة) أو أعد التشغيل.',lowMemWarn:'الذاكرة منخفضة جدًا. قد تبطؤ بعض الصفحات.',
@@ -557,12 +557,12 @@ function rSystem(){
   }},t('run'));
   return h('div',null,
    h('div',{class:'card'},h('table',null,
-     row(t('version'),sys.version),row(t('uptime'),fmtUp(sys.uptime)),row(t('freeMem'),fmtBytes(sys.heap)),
+     row(t('version'),sys.version),row(t('uptime'),fmtUp(sys.uptime)),row(t('resetWhy'),sys.resetReason||'-'),row(t('freeMem'),fmtBytes(sys.heap)),
      row(t('homeWifi'),sys.staSsid+(sys.upstream?' ('+sys.staIp+')':'')),row(t('macs'),h('span',{class:'dom small'},'AP '+sys.apMac+'  ·  STA '+sys.staMac)),row(t('repeater'),sys.apSsid+' ('+sys.apIp+')'),row(t('channel'),sys.channel))),
    h('div',{class:'card'},h('h2',null,t('memory')),h('div',{id:'memBox'},h('div',{class:'empty'},'...'))),
    radioCard(),
    h('div',{class:'card'},h('h2',null,t('ping')),h('div',{class:'row'},pingHost,runPing),pingOut),
-   h('div',{class:'card'},h('h2',null,t('update')),otaBox('firmware',t('updFw')),h('div',{style:'height:14px'}),otaBox('ui',t('updUi')),h('div',{class:'note'},t('updNote'))),
+   backupCard(),
    h('div',{class:'row wrap'},
      h('button',{class:'btn danger',type:'button',onclick:async()=>{if(confirm(t('rebootAsk'))){await post('/api/reboot',{});toast(t('updDone'))}}},t('reboot')),
      h('button',{class:'btn',type:'button',onclick:logout},t('logout'))));
@@ -574,29 +574,21 @@ function radioCard(){
     h('div',{class:'note'},t('radioHint')),
     h('div',{class:'note'},t('signal')+': '+(S.status.sys.upstream?S.status.sys.rssi+' dBm':'—')));
 }
-function otaBox(type,label){
-  const file=h('input',{type:'file',accept:'.bin','aria-label':label});
-  const prog=h('progress',{max:'100',value:'0',style:'display:none'});
+function backupCard(){
   const msg=h('div',{class:'msg'});
-  const btn=h('button',{class:'btn primary',type:'button',onclick:()=>{
+  const file=h('input',{type:'file',accept:'.json,application/json','aria-label':t('importBtn')});
+  const exp=h('button',{class:'btn',type:'button',onclick:async()=>{
+    try{const r=await api('/api/export');const b=await r.blob();const a=document.createElement('a');
+      a.href=URL.createObjectURL(b);a.download='repeater-settings.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
+    catch(e){msg.className='msg err';msg.textContent=t('failed')}}},t('exportBtn'));
+  const imp=h('button',{class:'btn primary',type:'button',onclick:async()=>{
     if(!file.files.length){msg.className='msg err';msg.textContent=t('pickFile');return}
-    const fd=new FormData();fd.append('file',file.files[0]);
-    const xhr=new XMLHttpRequest();
-    xhr.open('POST','/api/ota?type='+type);
-    xhr.setRequestHeader('X-Requested-With','dashboard');
-    btn.disabled=true;prog.style.display='';msg.className='msg';msg.textContent=t('uploading');
-    S.busy=true;try{if(live.ws)live.ws.close()}catch(e){}       // keep the board's attention on the upload
-    xhr.upload.onprogress=e=>{if(e.lengthComputable)prog.value=e.loaded/e.total*100};
-    xhr.onload=()=>{
-      let err='';try{err=JSON.parse(xhr.responseText).error||''}catch(e){}
-      if(xhr.status===200){msg.className='msg ok';msg.textContent=t('updDone');setTimeout(()=>location.reload(),9000)}
-      else if(xhr.status===401){location.replace('/login')}
-      else{S.busy=false;msg.className='msg err';msg.textContent=t('updFailed')+' ('+xhr.status+'): '+(err||String(xhr.responseText).slice(0,160)||'?');btn.disabled=false}
-    };
-    xhr.onerror=()=>{S.busy=false;msg.className='msg err';msg.textContent=t('updFailed')+': '+t('connLost');btn.disabled=false};
-    xhr.send(fd);
-  }},t('upload'));
-  return h('div',null,h('label',{class:'f'},label),h('div',{class:'row wrap'},h('div',{style:'flex:1;min-width:200px'},file),btn),prog,msg);
+    const text=await file.files[0].text();
+    const x=await post('/api/import',{data:text});
+    msg.className='msg '+(x.ok?'ok':'err');msg.textContent=x.ok?t('importDone'):(t('failed')+': '+x.text);
+    if(x.ok)poke()}},t('importBtn'));
+  return h('div',{class:'card'},h('h2',null,t('backup')),h('div',{class:'row wrap'},exp),h('div',{style:'height:14px'}),
+    h('div',{class:'row wrap'},h('div',{style:'flex:1;min-width:200px'},file),imp),msg,h('div',{class:'note'},t('backupNote')));
 }
 function updateLive(){
   if(S.page==='block')fillBlockLive();
@@ -752,7 +744,7 @@ function fillSysinfo(){
     meter(t('ram'),m.heapTotal-m.heapFree,m.heapTotal),
     h('div',{class:'muted small'},t('largest')+': '+fmtBytes(m.heapBlock)+' · '+t('lowest')+': '+fmtBytes(m.heapMin)+' free'),
     meter(t('appFlash'),m.appUsed,m.appSlot),
-    meter(t('files'),m.spiffsUsed,m.spiffsTotal),
+    meter(t('files'),m.storeUsed,m.storeTotal),
     meter(t('saved_'),m.nvsUsed,m.nvsTotal),
     h('div',{class:'muted small'},t('chip')+': '+fmtBytes(m.flashChip)+' · CPU '+m.cpu+' MHz'));
 }

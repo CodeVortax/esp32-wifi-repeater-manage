@@ -6,10 +6,10 @@
 #include "settings.h"
 #include "wifi_repeater.h"
 #include "apps.h"
-#include "ota.h"
+#include "embedded_ui.h"
 #include <WiFi.h>
 #include <ESPAsyncWebServer.h>
-#include <SPIFFS.h>
+#include <esp_system.h>
 #include "adblock.h"
 #include "sysinfo.h"
 #include <ArduinoJson.h>
@@ -194,7 +194,22 @@ static void redirectToUsage(AsyncWebServerRequest *req) {
     req->redirect(String("http://") + WiFi.softAPIP().toString() + "/my_usage");
 }
 
-static bool uiMissing = false;           // dashboard files not found in the SPIFFS (checked once at start)
+static bool uiMissing = false;           // the firmware was built without the dashboard pages
+
+static const char *resetReasonText() {
+    switch (esp_reset_reason()) {
+        case ESP_RST_POWERON:   return "power on";
+        case ESP_RST_EXT:       return "reset button";
+        case ESP_RST_SW:        return "restart from the dashboard";
+        case ESP_RST_PANIC:     return "crash";
+        case ESP_RST_INT_WDT:   return "watchdog (interrupt)";
+        case ESP_RST_TASK_WDT:  return "watchdog (task stuck)";
+        case ESP_RST_WDT:       return "watchdog";
+        case ESP_RST_BROWNOUT:  return "power dip (brownout)";
+        case ESP_RST_DEEPSLEEP: return "deep sleep";
+        default:                return "unknown";
+    }
+}
 
 static String buildStatusJson() {
     JsonDocument doc;
@@ -222,6 +237,7 @@ static String buildStatusJson() {
     sys["saveFailures"]    = quota_saveFailures();
     sys["lowMem"]          = sysinfo_lowMemory();
     sys["uiMissing"]       = uiMissing;
+    sys["resetReason"]     = resetReasonText();
 
     AdblockInfo ab;
     adblock_info(ab);
@@ -305,49 +321,42 @@ static void deviceAction(AsyncWebServerRequest *req, bool (*fn)(const char *)) {
     textReply(req, fn(mac.c_str()));
 }
 
-// Shown when the dashboard files are missing or damaged (a failed flash, a corrupt SPIFFS). It
-// has its own sign-in and an upload box, so the repeater can always be repaired over WiFi.
-static const char RECOVERY_HTML[] PROGMEM = R"HTML(<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Repair mode</title><style>body{font:16px system-ui,sans-serif;max-width:430px;margin:24px auto;padding:0 16px;background:#0b0f16;color:#e8ecf4}
-input,button{font:inherit;width:100%;padding:10px;margin:6px 0;border-radius:10px;border:1px solid #283142;background:#1c2432;color:inherit}
-button{background:#4c8dff;border:0;font-weight:600}p{color:#97a2b6}#m{min-height:1.4em}</style></head><body>
-<h2>Repair mode</h2><p>The dashboard files are missing. Sign in, then upload <b>ota-ui.bin</b> (dashboard files) or <b>ota-firmware.bin</b>.</p>
-<input id=u value=admin autocapitalize=off><input id=p type=password placeholder=Password>
-<button onclick=L()>Sign in</button>
-<select id=t style="width:100%;padding:10px;margin:6px 0;border-radius:10px;background:#1c2432;color:inherit"><option value=ui>Dashboard files (ota-ui.bin)</option><option value=firmware>Firmware (ota-firmware.bin)</option></select>
-<input id=f type=file accept=.bin><button onclick=U()>Upload</button><div id=m></div>
-<script>
-const m=document.getElementById('m');
-async function L(){const r=await fetch('/api/login',{method:'POST',headers:{'X-Requested-With':'r'},body:new URLSearchParams({user:u.value,pass:p.value})});m.textContent=r.ok?'Signed in.':'Wrong password.'}
-function U(){if(!f.files.length){m.textContent='Choose a file.';return}const x=new XMLHttpRequest(),d=new FormData();d.append('file',f.files[0]);
-x.open('POST','/api/ota?type='+t.value);x.setRequestHeader('X-Requested-With','r');
-x.upload.onprogress=e=>{m.textContent=Math.round(e.loaded/e.total*100)+'%'};
-x.onload=()=>{m.textContent=x.status==200?'Done. Restarting, reload in 10 seconds.':(x.status==401?'Sign in first.':x.responseText)};x.send(d)}
-</script></body></html>)HTML";
+// The dashboard pages are compiled into the firmware (gzipped, see scripts/embed_ui.py), so
+// they can never be missing, half written or of another version than the firmware.
+static const String UI_ETAG = String("\"") + FW_VERSION + "-" + __DATE__ + " " + __TIME__ + "\"";
 
 static void sendRecovery(AsyncWebServerRequest *req) {
-    AsyncWebServerResponse *r = req->beginResponse(200, "text/html", RECOVERY_HTML);
-    r->addHeader("Cache-Control", "no-store");
+    req->send(503, "text/plain", "This firmware was built without the dashboard pages. Rebuild it (scripts/embed_ui.py) and flash again.");
+}
+
+static void sendGzPage(AsyncWebServerRequest *req, const uint8_t *data, size_t len, bool cacheable) {
+    if (!len) { sendRecovery(req); return; }
+    if (cacheable && req->hasHeader("If-None-Match") && req->header("If-None-Match") == UI_ETAG) {
+        req->send(304);                                           // the browser already has this exact build
+        return;
+    }
+    AsyncWebServerResponse *r = req->beginResponse(200, "text/html", data, len);
+    r->addHeader("Content-Encoding", "gzip");
+    if (cacheable) {
+        r->addHeader("ETag", UI_ETAG);
+        r->addHeader("Cache-Control", "private, no-cache");       // always revalidated, so a new firmware shows at once
+    } else {
+        r->addHeader("Cache-Control", "no-store");
+    }
     req->send(r);
 }
 
 static void sendPage(AsyncWebServerRequest *req, const char *path) {
-    if (!SPIFFS.exists(path)) { sendRecovery(req); return; }
-    AsyncWebServerResponse *r = req->beginResponse(SPIFFS, path, "text/html");
-    r->addHeader("Cache-Control", "no-store");
-    req->send(r);
+    if (!strcmp(path, "/index.html"))      sendGzPage(req, UI_INDEX_GZ, UI_INDEX_GZ_len, true);
+    else if (!strcmp(path, "/login.html")) sendGzPage(req, UI_LOGIN_GZ, UI_LOGIN_GZ_len, true);
+    else                                   sendRecovery(req);
 }
-
-// OTA upload state (one upload at a time)
-static String otaError;
-static bool   otaOk = false;
 
 void webServer_init() {
     adminPass = settings_getAdminPassword();
 
-    if (!SPIFFS.begin(true)) Serial.println("[WEB] SPIFFS mount failed");
-    uiMissing = !SPIFFS.exists("/index.html") || !SPIFFS.exists("/login.html");
-    if (uiMissing) Serial.println("[WEB] dashboard files missing - repair page will be shown");
+    uiMissing = !UI_INDEX_GZ_len || !UI_LOGIN_GZ_len;
+    if (uiMissing) Serial.println("[WEB] this firmware has no dashboard pages built in");
 
     DefaultHeaders::Instance().addHeader("X-Frame-Options", "DENY");
     DefaultHeaders::Instance().addHeader("X-Content-Type-Options", "nosniff");
@@ -374,10 +383,7 @@ void webServer_init() {
 
     // ---- "my usage": open to everybody, but each device only ever sees itself (found by its address) ----
     auto usagePage = [](AsyncWebServerRequest *req) {
-        if (!SPIFFS.exists("/my.html")) { req->send(200, "text/plain", "The usage page is missing. Update the dashboard files from System > Update."); return; }
-        AsyncWebServerResponse *r = req->beginResponse(SPIFFS, "/my.html", "text/html");
-        r->addHeader("Cache-Control", "no-store");
-        req->send(r);
+        sendGzPage(req, UI_MY_GZ, UI_MY_GZ_len, false);
     };
     server.on("/my_usage", HTTP_GET, usagePage);
     server.on("/my", HTTP_GET, usagePage);
@@ -674,40 +680,6 @@ void webServer_init() {
         restartAt = millis() + 800;
     });
 
-    // ---- update over WiFi: POST /api/ota?type=firmware|ui, multipart file ----
-    server.on("/api/ota", HTTP_POST,
-        [](AsyncWebServerRequest *req) {                         // runs once the whole upload arrived
-            if (!isAuthed(req)) { sendJson(req, 401, "{\"error\":\"login\"}"); return; }
-            if (!otaOk || otaError.length()) {
-                String msg = otaError.length() ? otaError : String("no file received");
-                // A failed dashboard update leaves the files half written and unmounted: restart so the
-                // board mounts them again (or shows the repair page) instead of staying in between.
-                if (req->hasParam("type") && req->getParam("type")->value() == "ui") { restartPending = true; restartAt = millis() + 2500; }
-                msg.replace("\\", "\\\\"); msg.replace("\"", "'");
-                sendJson(req, 400, String("{\"error\":\"") + msg + "\"}");
-                return;
-            }
-            sendJson(req, 200, "{\"ok\":true}");
-            restartPending = true;
-            restartAt = millis() + 1500;
-        },
-        [](AsyncWebServerRequest *req, const String &, size_t index, uint8_t *data, size_t len, bool final) {
-            if (index == 0) {                                    // the first chunk carries the headers' verdict
-                otaError = "";
-                otaOk = false;
-                if (!isAuthed(req))                          { otaError = "login required"; return; }
-                if (!req->hasHeader("X-Requested-With"))     { otaError = "missing X-Requested-With header"; return; }
-                bool ui = req->hasParam("type") && req->getParam("type")->value() == "ui";
-                if (!ota_begin(ui, otaError)) return;
-            }
-            if (otaError.length()) return;                       // already failed: swallow the rest
-            if (!ota_write(data, len, otaError)) return;
-            if (final) {
-                bool ui = req->hasParam("type") && req->getParam("type")->value() == "ui";
-                otaOk = ota_end(ui, otaError);
-            }
-        });
-
     // ---- forget a device that is not connected (a stale or unwanted entry) ----
     server.on("/api/forget", HTTP_POST, [](AsyncWebServerRequest *req) {
         if (!guard(req, true)) return;
@@ -789,17 +761,81 @@ void webServer_init() {
         req->send(200, "text/plain", "ok");
     });
 
+    // ---- settings backup: names, limits, speeds, whitelist (never passwords or the bot token) ----
+    server.on("/api/export", HTTP_GET, [](AsyncWebServerRequest *req) {
+        if (!guard(req, false)) return;
+        DeviceUsage *devs = (DeviceUsage *)calloc(MAX_TRACKED_DEVICES, sizeof(DeviceUsage));
+        if (!devs) { req->send(503, "text/plain", "low memory"); return; }
+        int n = quota_snapshot(devs, MAX_TRACKED_DEVICES);
+        JsonDocument doc;
+        doc["app"] = "esp32-wifi-repeater";
+        doc["v"]   = 1;
+        doc["fw"]  = FW_VERSION;
+        JsonArray arr = doc["devices"].to<JsonArray>();
+        for (int i = 0; i < n; i++) {
+            JsonObject o = arr.add<JsonObject>();
+            o["mac"] = devs[i].macStr;  o["name"] = devs[i].name;
+            o["limitMB"] = devs[i].dailyLimitMB;
+            o["down"] = devs[i].downKbps;  o["up"] = devs[i].upKbps;
+            o["whitelisted"] = devs[i].whitelisted;
+        }
+        free(devs);
+        SpeedConfig sp = quota_getSpeedConfig();
+        JsonObject s = doc["speed"].to<JsonObject>();
+        s["globalDown"] = sp.globalDownKbps;  s["globalUp"] = sp.globalUpKbps;
+        s["defaultDown"] = sp.defaultDownKbps; s["defaultUp"] = sp.defaultUpKbps;
+        doc["notify"] = quota_noticeEnabled();
+        String out;
+        serializeJsonPretty(doc, out);
+        AsyncWebServerResponse *r = req->beginResponse(200, "application/json", out);
+        r->addHeader("Content-Disposition", "attachment; filename=\"repeater-settings.json\"");
+        r->addHeader("Cache-Control", "no-store");
+        req->send(r);
+    });
+
+    server.on("/api/import", HTTP_POST, [](AsyncWebServerRequest *req) {
+        if (!guard(req, true)) return;
+        String data = param(req, "data");
+        if (data.length() == 0 || data.length() > 12000) { req->send(400, "text/plain", "bad file"); return; }
+        JsonDocument doc;
+        if (deserializeJson(doc, data) != DeserializationError::Ok ||
+            String((const char *)(doc["app"] | "")) != "esp32-wifi-repeater" || (doc["v"] | 0) != 1) {
+            req->send(400, "text/plain", "not a settings file from this project");
+            return;
+        }
+        int n = 0;
+        for (JsonObject o : doc["devices"].as<JsonArray>()) {
+            if (n >= MAX_TRACKED_DEVICES) break;
+            String mac = String((const char *)(o["mac"] | ""));
+            if (!quota_ensureDevice(mac.c_str())) continue;
+            quota_setName(mac.c_str(), (const char *)(o["name"] | ""));
+            quota_setLimit(mac.c_str(), (uint32_t)(o["limitMB"] | 0u));
+            quota_setDeviceSpeed(mac.c_str(), (uint32_t)(o["down"] | (uint32_t)SPEED_DEFAULT), (uint32_t)(o["up"] | (uint32_t)SPEED_DEFAULT));
+            quota_setWhitelist(mac.c_str(), (bool)(o["whitelisted"] | false));
+            n++;
+        }
+        JsonObject sp = doc["speed"];
+        if (!sp.isNull()) {
+            SpeedConfig c;
+            c.globalDownKbps  = sp["globalDown"]  | 0u;  c.globalUpKbps  = sp["globalUp"]  | 0u;
+            c.defaultDownKbps = sp["defaultDown"] | 0u;  c.defaultUpKbps = sp["defaultUp"] | 0u;
+            quota_setSpeedConfig(c);
+        }
+        if (!doc["notify"].isNull()) quota_setNoticeEnabled(doc["notify"] | true);
+        quota_saveNow();
+        sendJson(req, 200, "{\"ok\":true}");
+    });
+
     // ---- memory and flash ----
     server.on("/api/sysinfo", HTTP_GET, [](AsyncWebServerRequest *req) {
         if (!guard(req, false)) return;
-        if (ota_busy()) { req->send(503, "text/plain", "update in progress"); return; }
         SysInfo si;
         sysinfo_get(si);
         JsonDocument doc;
         doc["heapTotal"] = si.heapTotal;  doc["heapFree"] = si.heapFree;
         doc["heapMin"]   = si.heapMin;    doc["heapBlock"] = si.heapMaxBlock;
         doc["flashChip"] = si.flashChip;  doc["appSlot"] = si.appSlot;    doc["appUsed"] = si.appUsed;
-        doc["spiffsTotal"] = si.spiffsTotal; doc["spiffsUsed"] = si.spiffsUsed;
+        doc["storeTotal"] = si.storeTotal; doc["storeUsed"] = si.storeUsed;
         doc["nvsTotal"]  = si.nvsTotal;   doc["nvsUsed"] = si.nvsUsed;
         doc["cpu"]       = si.cpuMHz;
         String out;

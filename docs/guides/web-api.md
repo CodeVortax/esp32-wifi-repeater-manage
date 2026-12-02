@@ -28,9 +28,10 @@ Form-encoded bodies, as `application/x-www-form-urlencoded`. A MAC may use `:` o
 | `POST /api/dns` | `preset` (index), `a`, `b` (for the last, custom preset) | 200 / 400 |
 | `POST /api/internet` | `off` (`1`/`0`) | 200 |
 | `GET /api/user?mac=` | MAC or `all` | `{hours[24][8] KB, apps[[id, hourMask]], top[[domain, lookups, app]]}` |
-| `GET /api/sysinfo` | | RAM, flash slot, SPIFFS, NVS figures |
+| `GET /api/sysinfo` | | RAM, firmware slot, storage partition, NVS figures |
+| `GET /api/export` | | Download names, limits, speeds, whitelist as JSON (no passwords, no bot token) |
+| `POST /api/import` | `data` = the exported JSON | 200 `{ok}` / 400 |
 | `POST /api/radio` | `level` (0 = max power .. 3) | 200 / 400 |
-| `POST /api/ota?type=firmware\|ui` | multipart `file` (`ota-firmware.bin` / `ota-ui.bin`) | 200 and restart / 400 `{error}` |
 | `POST /api/block` | `mac` | 200 / 404 |
 | `POST /api/unblock` | `mac` | 200 / 404 |
 | `POST /api/whitelist` | `mac`, `enabled` (`1` or `0`) | 200 / 404 |

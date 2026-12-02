@@ -77,15 +77,23 @@ static void telegramTask(void *) {
     // Everything TLS-related lives in this task, so the slow handshake never
     // stalls the web server, DNS proxy or quota loop.
     WiFiClientSecure secured;
-    secured.setInsecure();   // fine for a home project; pin Telegram's root cert for anything more
+#if TELEGRAM_VERIFY_TLS
+    secured.setCACert(TELEGRAM_CERTIFICATE_ROOT);   // the bot token controls this device: verify who we talk to
+#else
+    secured.setInsecure();
+#endif
     String token = settings_getTelegramToken();
     String owner = settings_getTelegramChatId();
     UniversalTelegramBot bot(token, secured);
+    bot.longPoll = TELEGRAM_LONG_POLL_S;
     Serial.println("[TG] bot task running");
 
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(TELEGRAM_POLL_MS));
         if (!wifiRepeater_isUpstreamConnected()) continue;
+#if TELEGRAM_VERIFY_TLS
+        if (time(nullptr) < 1700000000) continue;       // certificate checks need the real time (NTP)
+#endif
 
         int updates = bot.getUpdates(bot.last_message_received + 1);
         while (updates) {

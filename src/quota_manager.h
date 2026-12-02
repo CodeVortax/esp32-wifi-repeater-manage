@@ -77,6 +77,7 @@ void        quota_setSpeedConfig(const SpeedConfig &cfg);
 
 void quota_resetDaily();
 bool quota_hooksInstalled();
+bool quota_ensureDevice(const char *macStr);        // create the entry for a MAC (settings restore)
 bool quota_forget(const char *macStr);              // remove a device that is not connected
 
 // ---- what a user sees about himself (looked up by the address he connects from) ----

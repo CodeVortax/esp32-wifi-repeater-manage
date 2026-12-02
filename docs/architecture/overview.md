@@ -12,7 +12,8 @@
 | `telegram_bot.*` | The Telegram bot |
 | `diagnostics.*` | Ping |
 | `settings.*` | Saved network, login and Telegram settings, with validation |
-| `data/index.html` | The dashboard, served from SPIFFS |
+| `data/index.html` | The dashboard, gzipped into the firmware by `scripts/embed_ui.py` and served from flash |
+| `blockring.h`, `blockstore.*` | Wear-levelled snapshot rings on the raw `storage` partition |
 
 ## Start-up order
 
@@ -46,14 +47,12 @@ Rules the code follows: **no allocation and no `Serial` inside a spinlock**, **n
 | Where | What | When it is written |
 |---|---|---|
 | NVS namespace `netcfg` | WiFi names and passwords, dashboard password, Telegram | When you save Settings |
-| NVS namespace `quota` | Known devices, limits, flags, counters, the day of the last reset | Every minute if counters changed (atomic, checksummed blobs `cfg3` / `use3`), soon after any change you make, and before every restart |
+| `storage` partition, ring `cfg` / `use` | Known devices, limits, flags, counters, the day of the last reset | Every minute if counters changed (CRC-checked snapshots, each into the next slot), soon after any change you make, and before every restart. Falls back to the NVS blobs `cfg3` / `use3` on a board without the partition, and reads them once after a move |
 | NVS namespace `adblock` | Your hosts file, the ad-list switch | When you save it |
 | NVS namespace `dnsup`, `radio` | DNS provider, transmit power | When you change them |
-| NVS key `quota/hr3` | Usage by hour, hours each app was used | Every 10 minutes if changed, and before a restart |
+| `storage` partition, ring `hrs` | Usage by hour, hours each app was used | Every 10 minutes if changed, and before a restart |
 | NVS namespace `apprules` | Your custom domain rules | When you add or remove one |
-| NVS namespace `ota` | Boot counter for roll-back | At every boot, cleared once healthy |
-| SPIFFS | `index.html`, `login.html` | When you flash or send `ota-ui.bin` |
 
 ## Partitions
 
-`partitions.csv`: `otadata` plus two 1.75 MB app slots (OTA), a 320 KB SPIFFS for the dashboard and a 64 KB core-dump area. The whole table fits a 4 MB flash.
+`partitions.csv`: 64 KB NVS (settings), ONE 3.3 MB `factory` app slot at `0x20000`, a 512 KB `storage` partition for the counters and a 64 KB core-dump area. It ends exactly at 4 MB. There is no OTA slot, so updates are flashed over USB and never touch NVS or `storage`. Each ring in `storage` is a set of slots (`cfg` 16 x 4 KB, `use` 28 x 8 KB, `hrs` 18 x 12 KB): a save goes to the next slot, so the old snapshot stays valid until the new one verifies, and wear is spread over all slots.

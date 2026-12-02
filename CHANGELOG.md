@@ -2,6 +2,24 @@
 
 Versions follow `FW_VERSION` in `include/config.h`. All releases are betas.
 
+## 0.5.0-beta
+
+### Changed
+- **One firmware slot, no OTA, no SPIFFS.** `partitions.csv` is now `nvs` (unchanged, so settings survive), one 3.3 MB `factory` slot at `0x20000`, a 512 KB `storage` partition and the core dump. Updates are one file flashed at `0x20000`. WiFi update and boot roll-back are gone. See [Flashing](docs/guides/flashing.md) for moving an existing board without losing settings.
+- **The dashboard is inside the firmware** (gzipped by `scripts/embed_ui.py`, about 20 KB instead of 67 KB over the air) and the browser caches it (`ETag`, revalidated each time). The repair page for missing files is gone because the files cannot be missing.
+- **Usage counters live in the `storage` partition**: CRC-checked snapshots in wear-levelled rings, each save goes to the next slot, so a power cut mid-save keeps the previous one. Boards without the partition fall back to NVS; existing counters are read from NVS once. Host tests cut power at every byte of a save.
+- Build uses `-O2`.
+
+### Added
+- **Backup and restore** (System page): names, limits, speeds and the whitelist as a JSON file. Passwords and the Telegram token are never included.
+- **Last restart reason** on the System page (power on, crash, watchdog, brownout, ...).
+- `http://repeater.local` (mDNS).
+- Rolling `latest` pre-release from master in CI.
+
+### Fixed / hardened
+- Telegram checks the server certificate (`TELEGRAM_VERIFY_TLS` in `config.h`) and long-polls instead of polling every 3 s.
+- Packet counting checks the last device's slot first.
+
 ## 0.4.0-beta
 
 ### Added

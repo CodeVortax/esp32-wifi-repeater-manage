@@ -4,12 +4,12 @@
 #include "settings.h"
 #include "wifi_repeater.h"
 #include "quota_manager.h"
+#include <ESPmDNS.h>
 #include "dns_monitor.h"
 #include "diagnostics.h"
 #include "web_server.h"
 #include "telegram_bot.h"
 #include "apps.h"
-#include "ota.h"
 #include "adblock.h"
 
 // Hold BOOT (GPIO0) for FACTORY_RESET_HOLD_MS to wipe the saved network/login
@@ -34,12 +34,11 @@ void setup() {
     delay(300);
     Serial.printf("\n[BOOT] ESP32 WiFi Repeater %s\n", FW_VERSION);
 
-    ota_init();                          // restores the previous firmware if a fresh update keeps crashing
-
     pinMode(FACTORY_RESET_PIN, INPUT_PULLUP);
 
     settings_init();
     wifiRepeater_init();                 // returns at once; NAPT turns on when the upstream is up
+    if (MDNS.begin(MDNS_HOSTNAME)) MDNS.addService("http", "tcp", WEB_SERVER_PORT);   // http://repeater.local
 
     configTzTime(TZ_INFO, NTP_SERVER);   // time zone + DST aware, so the daily reset fires at local midnight
 
@@ -57,7 +56,6 @@ void setup() {
 void loop() {
     quota_loop();
     webServer_loop();
-    ota_loop();
     checkFactoryReset();
     delay(20);
 }

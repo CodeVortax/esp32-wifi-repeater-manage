@@ -8,3 +8,5 @@
 dist/
 .DS_Store
 test/host_tests
+include/embedded_ui.h
+__pycache__/
