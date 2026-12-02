@@ -12,6 +12,8 @@ Versions follow `FW_VERSION` in `include/config.h`. All releases are betas.
 - Storage layout v2 (cfg, use, hrs, plan rings + the slice log). A board that already ran the first 0.5.0 build reads its counters from the old NVS copy once, then continues in the new layout.
 
 ### Added
+- **Encrypted backup** (`.vortaxbak`): settings + monthly plan + 12 digests, AES-256-GCM with a PBKDF2-HMAC-SHA256 key, made on the board. Round trip, wrong password and tampering are tested on a PC, and `scripts/vortaxbak.py` opens the file with standard Python crypto. See [Backups](docs/guides/backup.md).
+- **Telegram backup**: sends the encrypted file when a month closes, daily or weekly, or on `/backup` and a dashboard button. A failed send is retried after 5 minutes.
 - **Monthly plan** (System page): plan name, monthly cap (default 150 GB), the day the cycle starts (1-28), automatic new cycle. Each finished day is added to the running cycle; when a cycle ends, a compact **digest** is kept for 12 months: every user's total and most used app, and the total against the cap. A board that was off on the reset day still starts the new cycle when it next runs. The cap is shown, not enforced; the daily quota still does the blocking.
 - **Usage between two times** (System page): total data, average speed, a bar chart and a per-user table for any range, in 5-minute steps for about the last 7 days, with 1 h / 6 h / 12 h / 1 d / 2 d / 7 d presets, a user filter and CSV download. `GET /api/usage/range`. Slices live in a wear-levelled log in the storage partition; a power cut loses at most the slice being written.
 - **Backup and restore** (System page): names, limits, speeds and the whitelist as a JSON file. Passwords and the Telegram token are never included.

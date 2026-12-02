@@ -32,6 +32,11 @@ Form-encoded bodies, as `application/x-www-form-urlencoded`. A MAC may use `:` o
 | `GET /api/usage/range?from=<epoch s>&to=<epoch s>&user=<n\|all>` | | `{totalKB, avgMbps, series:{start,step,kb[]}, users:[{user,name,kb}], coverFrom, coverTo}`; 5-minute precision, about the last 7 days |
 | `GET /api/plan` | | `{cfg, cycle:{since,usedKB,users[]}, digests[]}` (digests: newest first, up to 12 months) |
 | `POST /api/plan` | `name`, `capGB`, `resetDay` (1-28), `auto` (0/1) | 200 / 400 |
+| `POST /api/backup/export` | `password` (8-64 chars) | The encrypted `.vortaxbak` (base64 text): settings, monthly plan and digests. AES-256-GCM, key = PBKDF2-HMAC-SHA256 |
+| `POST /api/backup/restore` | `password`, `data` = the file text | 200 `{ok, devices, plan}` / 403 wrong password or changed file / 400 |
+| `GET /api/tgbackup` | | `{mode, passwordSet, lastSent, lastAttempt, note, queued}` |
+| `POST /api/tgbackup` | `mode` 0 off, 1 when a month closes, 2 daily, 3 weekly; `password` (blank keeps the saved one) | 200 / 400 |
+| `POST /api/tgbackup/send` | | Queue a backup now |
 | `GET /api/export` | | Download names, limits, speeds, whitelist as JSON (no passwords, no bot token) |
 | `POST /api/import` | `data` = the exported JSON | 200 `{ok}` / 400 |
 | `POST /api/radio` | `level` (0 = max power .. 3) | 200 / 400 |

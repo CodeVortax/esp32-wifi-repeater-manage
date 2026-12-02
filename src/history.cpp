@@ -1,5 +1,6 @@
 #include "history.h"
 #include "blockstore.h"
+#include "tgbackup.h"
 #include "quota_manager.h"
 #include "config.h"
 #include <ArduinoJson.h>
@@ -36,8 +37,10 @@ void history_dayEnded(const DayEntry *e, int n) {
     struct tm t;
     localtime_r(&now, &t);
     plan_addDay(plan, e, n);                                   // yesterday's totals join the running cycle
-    if (plan_advance(plan, t.tm_year + 1900, t.tm_mon + 1, t.tm_mday))
+    if (plan_advance(plan, t.tm_year + 1900, t.tm_mon + 1, t.tm_mday)) {
         Serial.println("[HIST] monthly cycle closed, digest saved");
+        tgbackup_cycleClosed();                                // the Telegram bot sends a backup when it is set to
+    }
     savePlan();
 }
 
@@ -198,4 +201,32 @@ bool history_setPlan(const char *name, int capGB, int resetDay, bool autoRollove
     plan.cfg.autoRollover = autoRollover ? 1 : 0;
     savePlan();
     return true;
+}
+
+size_t history_planBlobSize() { return sizeof(PlanState); }
+
+size_t history_planBlob(uint8_t *out, size_t cap) {
+    if (cap < sizeof(PlanState)) return 0;
+    memcpy(out, &plan, sizeof(PlanState));
+    return sizeof(PlanState);
+}
+
+bool history_restorePlan(const uint8_t *blob, size_t len) {
+    if (len != sizeof(PlanState)) return false;
+    const PlanState *p = (const PlanState *)blob;
+    if (p->magic != PLAN_MAGIC || p->cfg.resetDay < 1 || p->cfg.resetDay > 28 || p->cycleN > PLAN_USERS || p->nDigests > PLAN_MONTHS) return false;
+    memcpy(&plan, blob, sizeof(plan));
+    plan.cfg.name[sizeof(plan.cfg.name) - 1] = '\0';
+    savePlan();
+    return true;
+}
+
+String history_lastDigestText() {
+    if (plan.nDigests == 0) return String("Usage backup");
+    const MonthDigest &m = plan.digests[plan.nDigests - 1];
+    char line[120];
+    snprintf(line, sizeof(line), "Month %04d-%02d closed: %.1f GB used", (int)(m.cycleIdx / 12), (int)(m.cycleIdx % 12) + 1, m.totalKB / 1048576.0);
+    String out = line;
+    if (m.capGB) { snprintf(line, sizeof(line), " of %u GB", m.capGB); out += line; }
+    return out;
 }

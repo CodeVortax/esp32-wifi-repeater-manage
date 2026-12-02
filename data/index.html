@@ -165,7 +165,7 @@ const I18N = {
   wifi:'WiFi',staSsid:'Home WiFi name',staPass:'Home WiFi password',apSsid:'Repeater name',apPass:'Repeater password',adminPass:'Dashboard password',tgToken:'Telegram bot token',tgChat:'Telegram chat ID',
   keepBlank:'Leave blank to keep the current value.',saveReboot:'Save (reboots if changed)',language:'Language',
   version:'Version',uptime:'Uptime',freeMem:'Free memory',ping:'Ping test',run:'Run',pingHost:'Host (blank = 8.8.8.8)',
-  backup:'Backup and restore',planTitle:'Monthly plan',planName:'Plan name',planCap:'Monthly cap (GB)',planDay:'Cycle starts on day',planAuto:'Start a new cycle automatically',planSaved:'Plan saved.',planCycle:'Current cycle',planPast:'Past months',planNone:'No finished months yet.',planTop:'Top app',rangeTitle:'Usage between two times',rangeFrom:'From',rangeTo:'To',rangeUser:'User',rangeAll:'Everybody',rangeGo:'Show',rangeCsv:'Download CSV',rangeTotal:'Total',rangeAvg:'Average speed',rangeByUser:'By user',rangeNone:'No data in this range yet.',rangeCover:'History starts at',rangeNote:'Kept in 5-minute steps for about the last 7 days.',exportBtn:'Download settings',importBtn:'Restore from file',backupNote:'Saves names, limits, speeds and the whitelist. Passwords and the Telegram token are not included.',importDone:'Settings restored.',resetWhy:'Last restart',upload:'Upload',
+  backup:'Settings file (no password)',encTitle:'Encrypted backup',encPw:'Backup password (8-64 characters)',encExport:'Download encrypted backup',encRestore:'Restore from backup',encDone:'Backup downloaded. Keep the password: without it the file cannot be opened.',encRestored:'Backup restored',encNoPlan:'the monthly plan was not in this file or is from another firmware',encNote:'Holds names, limits, speeds, the whitelist, the monthly plan and its past months (not the usage history, passwords or the bot token). Open it on a PC with scripts/vortaxbak.py.',tgbTitle:'Telegram backup',tgbMode0:'Off',tgbMode1:'When a month closes',tgbMode2:'Every day',tgbMode3:'Every week',tgbPw:'Backup password (8-64 characters, blank keeps the saved one)',tgbSave:'Save',tgbSend:'Send a backup now',tgbSaved:'Saved.',tgbQueued:'Queued - it arrives in a moment.',tgbLast:'Last backup sent',tgbNever:'never',tgbPwSet:'A password is saved.',tgbNote:'Sends the encrypted file to your Telegram chat. The password is stored on the board. You can also send /backup to the bot.',planTitle:'Monthly plan',planName:'Plan name',planCap:'Monthly cap (GB)',planDay:'Cycle starts on day',planAuto:'Start a new cycle automatically',planSaved:'Plan saved.',planCycle:'Current cycle',planPast:'Past months',planNone:'No finished months yet.',planTop:'Top app',rangeTitle:'Usage between two times',rangeFrom:'From',rangeTo:'To',rangeUser:'User',rangeAll:'Everybody',rangeGo:'Show',rangeCsv:'Download CSV',rangeTotal:'Total',rangeAvg:'Average speed',rangeByUser:'By user',rangeNone:'No data in this range yet.',rangeCover:'History starts at',rangeNote:'Kept in 5-minute steps for about the last 7 days.',exportBtn:'Download settings',importBtn:'Restore from file',backupNote:'Saves names, limits, speeds and the whitelist. Passwords and the Telegram token are not included.',importDone:'Settings restored.',resetWhy:'Last restart',upload:'Upload',
   updNote:'Pick the file, upload, and the repeater restarts by itself. If the new firmware fails to start 3 times it returns to the previous one.',
   uploading:'Uploading...',updDone:'Done. Restarting...',reboot:'Reboot',rebootAsk:'Reboot the repeater?',logout:'Sign out',
   defPass:'You are still using the default dashboard password. Change it in Settings.',
@@ -212,7 +212,7 @@ const I18N = {
   wifi:'الواي فاي',staSsid:'اسم واي فاي المنزل',staPass:'كلمة مرور واي فاي المنزل',apSsid:'اسم الريبيتر',apPass:'كلمة مرور الريبيتر',adminPass:'كلمة مرور اللوحة',tgToken:'توكن بوت تيليجرام',tgChat:'معرّف محادثة تيليجرام',
   keepBlank:'اتركه فارغًا للإبقاء على القيمة الحالية.',saveReboot:'حفظ (يعيد التشغيل عند التغيير)',language:'اللغة',
   version:'الإصدار',uptime:'مدة التشغيل',freeMem:'الذاكرة الحرة',ping:'اختبار Ping',run:'تشغيل',pingHost:'المضيف (فارغ = 8.8.8.8)',
-  backup:'النسخ الاحتياطي والاستعادة',planTitle:'الخطة الشهرية',planName:'اسم الخطة',planCap:'الحد الشهري (جيجابايت)',planDay:'تبدأ الدورة في يوم',planAuto:'ابدأ دورة جديدة تلقائياً',planSaved:'تم حفظ الخطة.',planCycle:'الدورة الحالية',planPast:'الأشهر السابقة',planNone:'لا توجد أشهر مكتملة بعد.',planTop:'أكثر تطبيق',rangeTitle:'الاستهلاك بين وقتين',rangeFrom:'من',rangeTo:'إلى',rangeUser:'المستخدم',rangeAll:'الجميع',rangeGo:'عرض',rangeCsv:'تنزيل CSV',rangeTotal:'الإجمالي',rangeAvg:'متوسط السرعة',rangeByUser:'حسب المستخدم',rangeNone:'لا توجد بيانات في هذه الفترة بعد.',rangeCover:'يبدأ السجل من',rangeNote:'يُحفظ كل 5 دقائق لمدة 7 أيام تقريباً.',exportBtn:'تنزيل الإعدادات',importBtn:'استعادة من ملف',backupNote:'يحفظ الأسماء والحدود والسرعات والقائمة البيضاء. لا يشمل كلمات المرور ولا رمز تيليجرام.',importDone:'تمت استعادة الإعدادات.',resetWhy:'سبب آخر إعادة تشغيل',upload:'رفع',
+  backup:'ملف الإعدادات (بدون كلمة سر)',encTitle:'نسخة احتياطية مشفرة',encPw:'كلمة سر النسخة (8-64 حرفاً)',encExport:'تنزيل نسخة احتياطية مشفرة',encRestore:'استعادة من نسخة',encDone:'تم تنزيل النسخة. احتفظ بكلمة السر: بدونها لا يمكن فتح الملف.',encRestored:'تمت استعادة النسخة',encNoPlan:'الخطة الشهرية غير موجودة في الملف أو من إصدار آخر',encNote:'تحتوي الأسماء والحدود والسرعات والقائمة البيضاء والخطة الشهرية وأشهرها السابقة (دون سجل الاستهلاك أو كلمات المرور أو رمز البوت). افتحها على الكمبيوتر بـ scripts/vortaxbak.py.',tgbTitle:'نسخ احتياطي عبر تيليجرام',tgbMode0:'متوقف',tgbMode1:'عند انتهاء الشهر',tgbMode2:'كل يوم',tgbMode3:'كل أسبوع',tgbPw:'كلمة سر النسخة (8-64 حرفاً، اتركها فارغة لإبقاء المحفوظة)',tgbSave:'حفظ',tgbSend:'أرسل نسخة الآن',tgbSaved:'تم الحفظ.',tgbQueued:'في الانتظار - ستصل بعد لحظات.',tgbLast:'آخر نسخة أُرسلت',tgbNever:'لم تُرسل',tgbPwSet:'كلمة السر محفوظة.',tgbNote:'يرسل الملف المشفر إلى محادثتك على تيليجرام. كلمة السر تُخزَّن على اللوحة. يمكنك أيضاً إرسال /backup للبوت.',planTitle:'الخطة الشهرية',planName:'اسم الخطة',planCap:'الحد الشهري (جيجابايت)',planDay:'تبدأ الدورة في يوم',planAuto:'ابدأ دورة جديدة تلقائياً',planSaved:'تم حفظ الخطة.',planCycle:'الدورة الحالية',planPast:'الأشهر السابقة',planNone:'لا توجد أشهر مكتملة بعد.',planTop:'أكثر تطبيق',rangeTitle:'الاستهلاك بين وقتين',rangeFrom:'من',rangeTo:'إلى',rangeUser:'المستخدم',rangeAll:'الجميع',rangeGo:'عرض',rangeCsv:'تنزيل CSV',rangeTotal:'الإجمالي',rangeAvg:'متوسط السرعة',rangeByUser:'حسب المستخدم',rangeNone:'لا توجد بيانات في هذه الفترة بعد.',rangeCover:'يبدأ السجل من',rangeNote:'يُحفظ كل 5 دقائق لمدة 7 أيام تقريباً.',exportBtn:'تنزيل الإعدادات',importBtn:'استعادة من ملف',backupNote:'يحفظ الأسماء والحدود والسرعات والقائمة البيضاء. لا يشمل كلمات المرور ولا رمز تيليجرام.',importDone:'تمت استعادة الإعدادات.',resetWhy:'سبب آخر إعادة تشغيل',upload:'رفع',
   updNote:'اختر الملف وارفعه وسيعيد الريبيتر التشغيل تلقائيًا. إذا فشل البرنامج الجديد في الإقلاع 3 مرات يعود إلى السابق.',
   uploading:'جارٍ الرفع...',updDone:'تم. جارٍ إعادة التشغيل...',reboot:'إعادة التشغيل',rebootAsk:'إعادة تشغيل الريبيتر؟',logout:'تسجيل الخروج',
   defPass:'ما زلت تستخدم كلمة مرور اللوحة الافتراضية. غيّرها من الإعدادات.',
@@ -564,6 +564,8 @@ function rSystem(){
    h('div',{class:'card'},h('h2',null,t('ping')),h('div',{class:'row'},pingHost,runPing),pingOut),
    planCard(),
    rangeCard(),
+   encBackupCard(),
+   tgBackupCard(),
    backupCard(),
    h('div',{class:'row wrap'},
      h('button',{class:'btn danger',type:'button',onclick:async()=>{if(confirm(t('rebootAsk'))){await post('/api/reboot',{});toast(t('updDone'))}}},t('reboot')),
@@ -658,6 +660,57 @@ function rangeCard(){
     h('div',{class:'row wrap',style:'margin-top:8px'},h('label',null,t('rangeFrom')+' ',from),h('label',null,t('rangeTo')+' ',to),who,
       h('button',{class:'btn primary',type:'button',onclick:go},t('rangeGo'))),
     msg,out,h('div',{class:'note'},t('rangeNote')));
+}
+function encBackupCard(){
+  const msg=h('div',{class:'msg'});
+  const pw=h('input',{type:'password',autocomplete:'new-password',minlength:8,maxlength:64,'aria-label':t('encPw')});
+  const file=h('input',{type:'file',accept:'.vortaxbak,text/plain','aria-label':t('encRestore')});
+  const exp=h('button',{class:'btn primary',type:'button',onclick:async()=>{
+    msg.textContent='';
+    try{
+      const r=await api('/api/backup/export',{method:'POST',body:{password:pw.value}});
+      if(!r.ok){msg.className='msg err';msg.textContent=t('failed')+': '+await r.text();return}
+      const b=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(b);
+      a.download='repeater-backup-'+new Date().toISOString().slice(0,10)+'.vortaxbak';a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+      msg.className='msg ok';msg.textContent=t('encDone');
+    }catch(e){msg.className='msg err';msg.textContent=t('failed')}}},t('encExport'));
+  const res=h('button',{class:'btn',type:'button',onclick:async()=>{
+    if(!file.files.length){msg.className='msg err';msg.textContent=t('pickFile');return}
+    const text=await file.files[0].text();
+    const x=await post('/api/backup/restore',{password:pw.value,data:text.trim()});
+    if(x.ok){let j={};try{j=JSON.parse(x.text)}catch(e){}
+      msg.className='msg ok';msg.textContent=t('encRestored')+' ('+(j.devices||0)+')'+(j.plan?'':' - '+t('encNoPlan'));poke()}
+    else{msg.className='msg err';msg.textContent=t('failed')+': '+x.text}}},t('encRestore'));
+  return h('div',{class:'card'},h('h2',null,t('encTitle')),
+    h('div',{class:'row wrap'},h('label',null,t('encPw')+' ',pw)),
+    h('div',{class:'row wrap',style:'margin-top:8px'},exp),
+    h('div',{class:'row wrap',style:'margin-top:14px'},h('div',{style:'flex:1;min-width:200px'},file),res),
+    msg,h('div',{class:'note'},t('encNote')));
+}
+function tgBackupCard(){
+  const box=h('div',null),msg=h('div',{class:'msg'});
+  async function load(){
+    let j;try{j=await (await api('/api/tgbackup')).json()}catch(e){box.textContent=t('failed');return}
+    const mode=h('select',{'aria-label':t('tgbTitle')},...[0,1,2,3].map(m=>h('option',{value:m},t('tgbMode'+m))));
+    mode.value=String(j.mode);
+    const pw=h('input',{type:'password',autocomplete:'new-password',maxlength:64,'aria-label':t('tgbPw')});
+    const save=h('button',{class:'btn primary',type:'button',onclick:async()=>{
+      const x=await post('/api/tgbackup',{mode:mode.value,password:pw.value});
+      msg.className='msg '+(x.ok?'ok':'err');msg.textContent=x.ok?t('tgbSaved'):(t('failed')+': '+x.text);if(x.ok)load()}},t('tgbSave'));
+    const send=h('button',{class:'btn',type:'button',onclick:async()=>{
+      const x=await post('/api/tgbackup/send',{});
+      msg.className='msg '+(x.ok?'ok':'err');msg.textContent=x.ok?t('tgbQueued'):(t('failed')+': '+x.text)}},t('tgbSend'));
+    box.replaceChildren(
+      h('div',{class:'row wrap'},mode),
+      h('div',{class:'row wrap',style:'margin-top:8px'},h('label',null,t('tgbPw')+' ',pw)),
+      j.passwordSet?h('div',{class:'note'},t('tgbPwSet')):'',
+      h('div',{class:'row wrap',style:'margin-top:8px'},save,send),msg,
+      h('div',{class:'note'},t('tgbLast')+': '+(j.lastSent?new Date(j.lastSent*1000).toLocaleString():t('tgbNever'))+(j.note?' ('+j.note+')':'')),
+      h('div',{class:'note'},t('tgbNote')));
+  }
+  load();
+  return h('div',{class:'card'},h('h2',null,t('tgbTitle')),box);
 }
 function backupCard(){
   const msg=h('div',{class:'msg'});

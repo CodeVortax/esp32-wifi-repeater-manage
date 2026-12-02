@@ -4,6 +4,10 @@
 #include "quota_manager.h"
 #include "diagnostics.h"
 #include "wifi_repeater.h"
+#include "backup.h"
+#include "tgbackup.h"
+#include "history.h"
+#include <esp_heap_caps.h>
 #include <WiFiClientSecure.h>
 #include <UniversalTelegramBot.h>
 #include <new>
@@ -35,6 +39,54 @@ static String formatStatus() {
     return out;
 }
 
+// Uploads the encrypted backup as a Telegram document (plain multipart POST over the task's TLS client).
+static bool sendDocument(WiFiClientSecure &c, const String &token, const String &chatId, const String &fileName,
+                         const char *data, size_t len, const String &caption, String &note) {
+    c.stop();                                                      // the bot library may still hold its connection
+    if (!c.connect("api.telegram.org", 443)) { note = "connect failed"; return false; }
+    const String b = "----vortaxbak7MA4YWxkTrZu0gW";
+    String head = "--" + b + "\r\nContent-Disposition: form-data; name=\"chat_id\"\r\n\r\n" + chatId + "\r\n"
+                  "--" + b + "\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\n" + caption + "\r\n"
+                  "--" + b + "\r\nContent-Disposition: form-data; name=\"document\"; filename=\"" + fileName +
+                  "\"\r\nContent-Type: application/octet-stream\r\n\r\n";
+    String tail = "\r\n--" + b + "--\r\n";
+    size_t total = head.length() + len + tail.length();
+    c.print("POST /bot" + token + "/sendDocument HTTP/1.1\r\nHost: api.telegram.org\r\n"
+            "Content-Type: multipart/form-data; boundary=" + b + "\r\nContent-Length: " + String((unsigned)total) +
+            "\r\nConnection: close\r\n\r\n");
+    c.print(head);
+    for (size_t off = 0; off < len;) {
+        size_t n = len - off < 1024 ? len - off : 1024;
+        if (c.write((const uint8_t *)data + off, n) != n) { note = "upload interrupted"; c.stop(); return false; }
+        off += n;
+        vTaskDelay(1);
+    }
+    c.print(tail);
+    uint32_t t0 = millis();
+    while (millis() - t0 < 20000 && c.connected() && !c.available()) vTaskDelay(pdMS_TO_TICKS(20));
+    String status = c.readStringUntil('\n');
+    c.stop();
+    bool ok = status.indexOf(" 200") > 0;
+    note = ok ? String("sent") : status.substring(0, 40);
+    return ok;
+}
+
+static bool runBackup(WiFiClientSecure &c, const String &token, const String &owner, String &note) {
+    char pw[72];
+    if (!tgbackup_getPassword(pw, sizeof(pw))) { note = "no backup password"; return false; }
+    size_t len = 0;
+    char *b64 = backup_sealNow(pw, len);
+    memset(pw, 0, sizeof(pw));
+    if (!b64) { note = "could not build the backup (low memory?)"; return false; }
+    time_t now = time(nullptr);
+    struct tm t; localtime_r(&now, &t);
+    char name[40];
+    snprintf(name, sizeof(name), "repeater-%04d%02d%02d.vortaxbak", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
+    bool ok = sendDocument(c, token, owner, name, b64, len, history_lastDigestText(), note);
+    free(b64);
+    return ok;
+}
+
 static void handleCommand(UniversalTelegramBot &bot, const String &chatId, String text) {
     text.trim();
     int sp = text.indexOf(' ');
@@ -64,10 +116,14 @@ static void handleCommand(UniversalTelegramBot &bot, const String &chatId, Strin
         bot.sendMessage(chatId, quota_setLimit(mac.c_str(), (uint32_t)mb) ? "Quota updated" : "Device not found", "");
     } else if (cmd == "/ping") {
         bot.sendMessage(chatId, diagnostics_pingBlocking(arg.length() ? arg : "8.8.8.8"), "");
+    } else if (cmd == "/backup") {
+        if (!tgbackup_passwordSet()) { bot.sendMessage(chatId, "Set a backup password in the dashboard first (System > Telegram backup).", ""); return; }
+        tgbackup_requestNow();
+        bot.sendMessage(chatId, "Backup queued - it arrives in a moment.", "");
     } else if (cmd == "/help" || cmd == "/start") {
         bot.sendMessage(chatId,
             "/status\n/block <mac>\n/unblock <mac>\n/whitelist <mac>\n/unwhitelist <mac>\n"
-            "/setquota <mac> <mb>\n/ping <host>", "");
+            "/setquota <mac> <mb>\n/ping <host>\n/backup", "");
     } else {
         bot.sendMessage(chatId, "Unknown command. /help for the list.", "");
     }
@@ -102,6 +158,14 @@ static void telegramTask(void *) {
                 handleCommand(bot, bot.messages[i].chat_id, bot.messages[i].text);
             }
             updates = bot.getUpdates(bot.last_message_received + 1);
+        }
+
+        uint32_t nowEp = (uint32_t)time(nullptr);
+        if (nowEp > 1700000000 && tgbackup_due(nowEp)) {
+            String note;
+            bool ok = runBackup(secured, token, owner, note);
+            tgbackup_sent(nowEp, ok, note.c_str());
+            Serial.printf("[TG] backup %s (%s)\n", ok ? "sent" : "failed", note.c_str());
         }
     }
 }

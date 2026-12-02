@@ -64,7 +64,7 @@ Everything runs on the chip. There is no cloud, no account and no app to install
 - **Speed limits** for the whole network, a default per user, and per user.
 - **One firmware slot + a storage partition**: updates are one file flashed at `0x20000`; settings and usage counters are never touched. The dashboard is inside the firmware. See [Flashing](docs/guides/flashing.md).
 - **Monthly plan** with a cap, cycle day and 12 months of per-user digests, and **usage between any two times** (5-minute steps, about 7 days, chart + CSV).
-- **Backup and restore** of names, limits, speeds and the whitelist (System page), and `http://repeater.local` instead of an IP.
+- **Backups**: a plain settings file, an **encrypted `.vortaxbak`** (AES-256-GCM) with the monthly plan, and an automatic **Telegram backup**. See [Backups](docs/guides/backup.md). Also `http://repeater.local` instead of an IP.
 - **Domain log** of the latest lookups, per client.
 - **Ping** from the repeater, without freezing anything.
 - **Telegram bot** for status, block, unblock, whitelist, quota and ping.

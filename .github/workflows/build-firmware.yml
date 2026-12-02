@@ -22,6 +22,11 @@ jobs:
         run: |
           make -C test CXXFLAGS="-std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -I../src"
 
+      - name: Encrypted backup tests (AES-256-GCM, PBKDF2)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q libmbedtls-dev
+          make -C test backup
+
       - name: Blocklist is up to date
         run: |
           python3 scripts/gen_blocklist.py

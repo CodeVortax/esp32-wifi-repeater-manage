@@ -8,6 +8,9 @@
 #include "apps.h"
 #include "embedded_ui.h"
 #include "history.h"
+#include "backup.h"
+#include "backup_crypto.h"
+#include "tgbackup.h"
 #include <WiFi.h>
 #include <ESPAsyncWebServer.h>
 #include <esp_system.h>
@@ -806,32 +809,11 @@ void webServer_init() {
         sendJson(req, 200, "{\"ok\":true}");
     });
 
-    // ---- settings backup: names, limits, speeds, whitelist (never passwords or the bot token) ----
+    // ---- settings file (no password) and the encrypted backup ----
     server.on("/api/export", HTTP_GET, [](AsyncWebServerRequest *req) {
         if (!guard(req, false)) return;
-        DeviceUsage *devs = (DeviceUsage *)calloc(MAX_TRACKED_DEVICES, sizeof(DeviceUsage));
-        if (!devs) { req->send(503, "text/plain", "low memory"); return; }
-        int n = quota_snapshot(devs, MAX_TRACKED_DEVICES);
-        JsonDocument doc;
-        doc["app"] = "esp32-wifi-repeater";
-        doc["v"]   = 1;
-        doc["fw"]  = FW_VERSION;
-        JsonArray arr = doc["devices"].to<JsonArray>();
-        for (int i = 0; i < n; i++) {
-            JsonObject o = arr.add<JsonObject>();
-            o["mac"] = devs[i].macStr;  o["name"] = devs[i].name;
-            o["limitMB"] = devs[i].dailyLimitMB;
-            o["down"] = devs[i].downKbps;  o["up"] = devs[i].upKbps;
-            o["whitelisted"] = devs[i].whitelisted;
-        }
-        free(devs);
-        SpeedConfig sp = quota_getSpeedConfig();
-        JsonObject s = doc["speed"].to<JsonObject>();
-        s["globalDown"] = sp.globalDownKbps;  s["globalUp"] = sp.globalUpKbps;
-        s["defaultDown"] = sp.defaultDownKbps; s["defaultUp"] = sp.defaultUpKbps;
-        doc["notify"] = quota_noticeEnabled();
-        String out;
-        serializeJsonPretty(doc, out);
+        String out = backup_settingsJson();
+        if (out.length() == 0) { req->send(503, "text/plain", "low memory"); return; }
         AsyncWebServerResponse *r = req->beginResponse(200, "application/json", out);
         r->addHeader("Content-Disposition", "attachment; filename=\"repeater-settings.json\"");
         r->addHeader("Cache-Control", "no-store");
@@ -842,32 +824,58 @@ void webServer_init() {
         if (!guard(req, true)) return;
         String data = param(req, "data");
         if (data.length() == 0 || data.length() > 12000) { req->send(400, "text/plain", "bad file"); return; }
-        JsonDocument doc;
-        if (deserializeJson(doc, data) != DeserializationError::Ok ||
-            String((const char *)(doc["app"] | "")) != "esp32-wifi-repeater" || (doc["v"] | 0) != 1) {
-            req->send(400, "text/plain", "not a settings file from this project");
-            return;
-        }
-        int n = 0;
-        for (JsonObject o : doc["devices"].as<JsonArray>()) {
-            if (n >= MAX_TRACKED_DEVICES) break;
-            String mac = String((const char *)(o["mac"] | ""));
-            if (!quota_ensureDevice(mac.c_str())) continue;
-            quota_setName(mac.c_str(), (const char *)(o["name"] | ""));
-            quota_setLimit(mac.c_str(), (uint32_t)(o["limitMB"] | 0u));
-            quota_setDeviceSpeed(mac.c_str(), (uint32_t)(o["down"] | (uint32_t)SPEED_DEFAULT), (uint32_t)(o["up"] | (uint32_t)SPEED_DEFAULT));
-            quota_setWhitelist(mac.c_str(), (bool)(o["whitelisted"] | false));
-            n++;
-        }
-        JsonObject sp = doc["speed"];
-        if (!sp.isNull()) {
-            SpeedConfig c;
-            c.globalDownKbps  = sp["globalDown"]  | 0u;  c.globalUpKbps  = sp["globalUp"]  | 0u;
-            c.defaultDownKbps = sp["defaultDown"] | 0u;  c.defaultUpKbps = sp["defaultUp"] | 0u;
-            quota_setSpeedConfig(c);
-        }
-        if (!doc["notify"].isNull()) quota_setNoticeEnabled(doc["notify"] | true);
-        quota_saveNow();
+        if (backup_applySettings(data) < 0) { req->send(400, "text/plain", "not a settings file from this project"); return; }
+        sendJson(req, 200, "{\"ok\":true}");
+    });
+
+    // The password is typed for each backup; the file holds settings, the monthly plan and its 12 digests.
+    server.on("/api/backup/export", HTTP_POST, [](AsyncWebServerRequest *req) {
+        if (!guard(req, true)) return;
+        String pw = param(req, "password");
+        if (pw.length() < BAK_PW_MIN || pw.length() > BAK_PW_MAX) { req->send(400, "text/plain", "password must be 8-64 characters"); return; }
+        size_t len = 0;
+        char *b64 = backup_sealNow(pw.c_str(), len);
+        if (!b64) { req->send(503, "text/plain", "could not build the backup (low memory, try again)"); return; }
+        String body(b64);
+        free(b64);
+        AsyncWebServerResponse *r = req->beginResponse(200, "text/plain", body);
+        r->addHeader("Content-Disposition", "attachment; filename=\"repeater-backup.vortaxbak\"");
+        r->addHeader("Cache-Control", "no-store");
+        req->send(r);
+    });
+
+    server.on("/api/backup/restore", HTTP_POST, [](AsyncWebServerRequest *req) {
+        if (!guard(req, true)) return;
+        String pw = param(req, "password"), data = param(req, "data");
+        if (pw.length() < BAK_PW_MIN || pw.length() > BAK_PW_MAX) { req->send(400, "text/plain", "password must be 8-64 characters"); return; }
+        if (data.length() == 0 || data.length() > 30000) { req->send(400, "text/plain", "bad file"); return; }
+        int devices = 0; bool planBack = false;
+        int rc = backup_restore(pw.c_str(), data.c_str(), data.length(), devices, planBack);
+        if (rc == BAK_ERR_AUTH)   { req->send(403, "text/plain", "wrong password, or the file was changed"); return; }
+        if (rc == BAK_ERR_MEM)    { req->send(503, "text/plain", "low memory, try again"); return; }
+        if (rc != BAK_OK)         { req->send(400, "text/plain", "not a backup file from this project"); return; }
+        sendJson(req, 200, String("{\"ok\":true,\"devices\":") + devices + ",\"plan\":" + (planBack ? "true" : "false") + "}");
+    });
+
+    // ---- Telegram backup: when it is sent and with which password ----
+    server.on("/api/tgbackup", HTTP_GET, [](AsyncWebServerRequest *req) {
+        if (!guard(req, false)) return;
+        sendJson(req, 200, tgbackup_statusJson());
+    });
+    server.on("/api/tgbackup", HTTP_POST, [](AsyncWebServerRequest *req) {
+        if (!guard(req, true)) return;
+        uint32_t mode = 0;
+        if (!parseUInt(param(req, "mode"), 3, mode)) { req->send(400, "text/plain", "mode 0-3"); return; }
+        String pw = param(req, "password");
+        if (pw.length() && (pw.length() < BAK_PW_MIN || pw.length() > BAK_PW_MAX)) { req->send(400, "text/plain", "password must be 8-64 characters"); return; }
+        if (!tgbackup_set((int)mode, pw.c_str())) { req->send(400, "text/plain", "set a password first"); return; }
+        sendJson(req, 200, "{\"ok\":true}");
+    });
+    server.on("/api/tgbackup/send", HTTP_POST, [](AsyncWebServerRequest *req) {
+        if (!guard(req, true)) return;
+        if (!settings_telegramConfigured()) { req->send(400, "text/plain", "Telegram is not set up"); return; }
+        if (!tgbackup_passwordSet()) { req->send(400, "text/plain", "set a backup password first"); return; }
+        tgbackup_requestNow();
         sendJson(req, 200, "{\"ok\":true}");
     });
 
