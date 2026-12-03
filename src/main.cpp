@@ -5,6 +5,7 @@
 #include "wifi_repeater.h"
 #include "quota_manager.h"
 #include "history.h"
+#include "channel_scan.h"
 #include <ESPmDNS.h>
 #include "dns_monitor.h"
 #include "diagnostics.h"
@@ -58,6 +59,7 @@ void setup() {
 void loop() {
     quota_loop();
     history_loop();
+    channelScan_loop();
     webServer_loop();
     checkFactoryReset();
     delay(20);

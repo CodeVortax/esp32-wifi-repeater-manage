@@ -32,6 +32,8 @@ Form-encoded bodies, as `application/x-www-form-urlencoded`. A MAC may use `:` o
 | `GET /api/usage/range?from=<epoch s>&to=<epoch s>&user=<n\|all>` | | `{totalKB, avgMbps, series:{start,step,kb[]}, users:[{user,name,kb}], coverFrom, coverTo}`; 5-minute precision, about the last 7 days |
 | `GET /api/plan` | | `{cfg, cycle:{since,usedKB,users[]}, digests[]}` (digests: newest first, up to 12 months) |
 | `POST /api/plan` | `name`, `capGB`, `resetDay` (1-28), `auto` (0/1) | 200 / 400 |
+| `GET /api/channels` | | Last channel scan: `{state, current, channels:[{ch,score,aps}], best, bestClear, move, networks, ageS}` |
+| `POST /api/channels/scan` | | Start one scan (ignored while one runs or within 60 s of the last) |
 | `POST /api/backup/export` | `password` (8-64 chars) | The encrypted `.vortaxbak` (base64 text): settings, monthly plan and digests. AES-256-GCM, key = PBKDF2-HMAC-SHA256 |
 | `POST /api/backup/restore` | `password`, `data` = the file text | 200 `{ok, devices, plan}` / 403 wrong password or changed file / 400 |
 | `GET /api/tgbackup` | | `{mode, passwordSet, lastSent, lastAttempt, note, queued}` |

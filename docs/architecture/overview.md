@@ -15,6 +15,7 @@
 | `data/index.html` | The dashboard, gzipped into the firmware by `scripts/embed_ui.py` and served from flash |
 | `blockring.h`, `blocklog.h`, `blockstore.*` | Wear-levelled snapshot rings and the append-only slice log on the raw `storage` partition |
 | `backup.*`, `backup_crypto.*`, `tgbackup.*` | Settings export, the encrypted backup (PBKDF2 + AES-256-GCM via mbedtls) and the Telegram backup schedule |
+| `channel_score.h`, `channel_scan.*` | Channel crowding score (plain C++, tested on a PC) and the on-demand scan |
 | `history.*`, `history_logic.h` | 5-minute usage slices, range queries and the monthly plan (the logic is plain C++, tested on a PC) |
 
 ## Start-up order

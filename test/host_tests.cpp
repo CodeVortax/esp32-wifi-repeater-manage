@@ -12,6 +12,7 @@
 #include "blockring.h"
 #include "blocklog.h"
 #include "history_logic.h"
+#include "channel_score.h"
 #include <string>
 
 static int failures = 0, checks = 0;
@@ -637,6 +638,27 @@ static void testHistory() {
     delete[] d; delete p;
 }
 
+// ---- channel scoring ----
+static void testChannels() {
+    ChanResult r;
+    ChanAP crowded[] = {{6, -45}, {6, -50}, {6, -60}, {7, -55}, {5, -65}, {1, -85}, {11, -80}};
+    chan_score(crowded, 7, r);
+    CHECK(r.aps[6] == 3 && r.aps[7] == 1 && r.aps[1] == 1);
+    CHECK(r.score[6] > r.score[1] && r.score[6] > r.score[11]);
+    CHECK(r.score[7] > r.score[11] && r.score[4] > r.score[13]);           // neighbours of the busy channel are noisy too
+    CHECK(r.bestClear == 1 || r.bestClear == 11);                          // never 6
+    CHECK(chan_shouldMove(r, 6) && !chan_shouldMove(r, 1));
+    ChanAP quiet[] = {{6, -90}};
+    chan_score(quiet, 1, r);
+    CHECK(!chan_shouldMove(r, 6));                                         // a far-away network is not worth moving for
+    chan_score(nullptr, 0, r);
+    CHECK(r.score[6] == 0 && r.best == 1 && !chan_shouldMove(r, 6));
+    ChanAP odd[] = {{0, -40}, {14, -40}, {200, -40}};
+    chan_score(odd, 3, r);                                                 // channels outside 1-13 are ignored, not crashed on
+    CHECK(r.score[6] == 0);
+    CHECK(!chan_shouldMove(r, 0) && !chan_shouldMove(r, 99));
+}
+
 int main() {
     testClassify();
     testCustomRules();
@@ -653,6 +675,7 @@ int main() {
     testRing();
     testLog();
     testHistory();
+    testChannels();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

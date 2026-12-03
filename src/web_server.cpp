@@ -8,6 +8,7 @@
 #include "apps.h"
 #include "embedded_ui.h"
 #include "history.h"
+#include "channel_scan.h"
 #include "backup.h"
 #include "backup_crypto.h"
 #include "tgbackup.h"
@@ -763,6 +764,17 @@ void webServer_init() {
         String err;
         if (!dnsMonitor_setUpstream((uint8_t)preset, param(req, "a").c_str(), param(req, "b").c_str(), err)) { req->send(400, "text/plain", err); return; }
         req->send(200, "text/plain", "ok");
+    });
+
+    // ---- channel check (advice only) ----
+    server.on("/api/channels", HTTP_GET, [](AsyncWebServerRequest *req) {
+        if (!guard(req, false)) return;
+        sendJson(req, 200, channelScan_json());
+    });
+    server.on("/api/channels/scan", HTTP_POST, [](AsyncWebServerRequest *req) {
+        if (!guard(req, true)) return;
+        channelScan_request();
+        sendJson(req, 200, "{\"ok\":true}");
     });
 
     // ---- usage history and the monthly plan ----
