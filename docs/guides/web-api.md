@@ -31,7 +31,12 @@ Form-encoded bodies, as `application/x-www-form-urlencoded`. A MAC may use `:` o
 | `GET /api/sysinfo` | | RAM, firmware slot, storage partition, NVS figures |
 | `GET /api/usage/range?from=<epoch s>&to=<epoch s>&user=<n\|all>` | | `{totalKB, avgMbps, series:{start,step,kb[]}, users:[{user,name,kb}], coverFrom, coverTo}`; 5-minute precision, about the last 7 days |
 | `GET /api/plan` | | `{cfg, cycle:{since,usedKB,users[]}, digests[]}` (digests: newest first, up to 12 months) |
-| `POST /api/plan` | `name`, `capGB`, `resetDay` (1-28), `auto` (0/1) | 200 / 400 |
+| `POST /api/plan` | `name`, `capGB`, `resetDay` (1-28), `auto` (0/1), `userCapGB`, `enforce` (0 show, 1 warn, 2 cut off) | 200 / 400 |
+| `GET /api/alerts` / `POST /api/alerts` | `mask` (1 new device, 2 quota, 4 upstream, 8 restart, 16 monthly cap) | `{mask, telegram}` / 200 |
+| `GET /api/schedules` | | `{weekend, devices:[{mac,user,name,wd:[start,end],we:[start,end]}]}` (minutes since midnight) |
+| `POST /api/schedules` | `mac`, `wdS`, `wdE`, `weS`, `weE` | 200 / 400 / 409 |
+| `POST /api/schedules/weekend` | `mask` (bit n = weekday n, 0 = Sunday) | 200 |
+| `GET /api/restarts` | | `{boots, list:[{at, code, reason}]}` newest first |
 | `GET /api/channels` | | Last channel scan: `{state, current, channels:[{ch,score,aps}], best, bestClear, move, networks, ageS}` |
 | `POST /api/channels/scan` | | Start one scan (ignored while one runs or within 60 s of the last) |
 | `POST /api/backup/export` | `password` (8-64 chars) | The encrypted `.vortaxbak` (base64 text): settings, monthly plan and digests. AES-256-GCM, key = PBKDF2-HMAC-SHA256 |

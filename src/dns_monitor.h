@@ -18,7 +18,8 @@ struct UnknownDomain {
     uint32_t clientIp;       // last client that asked, IPv4 header byte order
 };
 
-void dnsMonitor_init();      // starts a background task; loop() needs nothing
+void dnsMonitor_init();
+void dnsMonitor_cacheStats(uint32_t &hits, uint32_t &misses);   // answers served from the cache / sent upstream      // starts a background task; loop() needs nothing
 
 // Copies the log, newest first. Returns the number of entries copied.
 int  dnsMonitor_snapshot(DnsLogEntry *out, int maxCount);

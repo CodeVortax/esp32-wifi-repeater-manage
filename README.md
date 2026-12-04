@@ -63,6 +63,7 @@ Everything runs on the chip. There is no cloud, no account and no app to install
 - **Ad / tracker / site blocking** (built-in 18 KB list + your own hosts file), a choice of filtering DNS (Cloudflare Family, AdGuard ...), an **Internet off** switch, usage by hour, when each app was used, top sites per user, memory and flash figures.
 - **Speed limits** for the whole network, a default per user, and per user.
 - **One firmware slot + a storage partition**: updates are one file flashed at `0x20000`; settings and usage counters are never touched. The dashboard is inside the firmware. See [Flashing](docs/guides/flashing.md).
+- **Rules and alerts**: monthly cap enforcement, internet-off hours per device (separate weekends), Telegram alerts, a DNS cache and a restart log. See [Rules and alerts](docs/guides/rules.md). **Browser flasher** for one-tap updates.
 - **Monthly plan** with a cap, cycle day and 12 months of per-user digests, and **usage between any two times** (5-minute steps, about 7 days, chart + CSV).
 - **Backups**: a plain settings file, an **encrypted `.vortaxbak`** (AES-256-GCM) with the monthly plan, and an automatic **Telegram backup**. See [Backups](docs/guides/backup.md). Also `http://repeater.local` instead of an IP.
 - **Domain log** of the latest lookups, per client.

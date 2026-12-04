@@ -51,12 +51,12 @@ table{width:100%;border-collapse:collapse;font-size:.9rem}td{padding:7px 4px;bor
 var L={
 en:{n:'English',title:'My data usage',hello:'Hello, {n}',used:'Used today',of:'of {l}',nolimit:'No daily limit',left:'{x} left today',resets:'Resets at midnight',
  ok:'You are within your daily data.',warn:'You have used {p}% of your daily data. Please use it carefully.',limit:'You reached your daily data limit. Your internet is paused until midnight.',
- blocked:'Your internet was paused by the administrator.',off:'The internet is turned off for everyone right now.',ack:'OK, continue',
+ blocked:'Your internet was paused by the administrator.',cap:'You used your share of the monthly data plan. Your internet is paused until the next cycle.',schedule:'Your internet is switched off at this time of day.',off:'The internet is turned off for everyone right now.',ack:'OK, continue',
  cats:'What you used',hours:'Usage by hour',apps:'Top apps',speed:'Speed limit',down:'Download',up:'Upload',unl:'Unlimited',ads:'Ads and trackers blocked',
  unknown:'Open this page while connected to the repeater WiFi.',cat:['Video','Social','Messaging','Browsing','Music','Gaming','Downloads','Other']},
 ar:{n:'العربية',rtl:1,title:'استهلاك بياناتي',hello:'مرحبًا {n}',used:'المستهلك اليوم',of:'من {l}',nolimit:'بلا حد يومي',left:'المتبقي اليوم {x}',resets:'يُعاد التصفير عند منتصف الليل',
  ok:'أنت ضمن بياناتك اليومية.',warn:'لقد استهلكت {p}% من بياناتك اليومية. يرجى الاستخدام بحذر.',limit:'وصلت إلى حدّ بياناتك اليومي. الإنترنت متوقف حتى منتصف الليل.',
- blocked:'تم إيقاف الإنترنت عنك من المسؤول.',off:'الإنترنت متوقف عن الجميع حاليًا.',ack:'حسنًا، تابع',
+ blocked:'تم إيقاف الإنترنت عنك من المسؤول.',cap:'استهلكت حصتك من باقة الشهر. الإنترنت متوقف حتى الدورة القادمة.',schedule:'الإنترنت مغلق في هذا الوقت من اليوم.',off:'الإنترنت متوقف عن الجميع حاليًا.',ack:'حسنًا، تابع',
  cats:'ماذا استهلكت',hours:'الاستهلاك بالساعة',apps:'أكثر التطبيقات',speed:'حد السرعة',down:'تنزيل',up:'رفع',unl:'بلا حد',ads:'إعلانات ومتتبعات تم حظرها',
  unknown:'افتح هذه الصفحة وأنت متصل بواي فاي الريبيتر.',cat:['فيديو','اجتماعي','مراسلة','تصفح','موسيقى','ألعاب','تنزيلات','أخرى']},
 fr:{n:'Français',title:'Ma consommation de données',hello:'Bonjour, {n}',used:'Utilisé aujourd\'hui',of:'sur {l}',nolimit:'Pas de limite quotidienne',left:'Il reste {x} aujourd\'hui',resets:'Remise à zéro à minuit',
@@ -100,7 +100,7 @@ function draw(){
   if(err||!data){v.appendChild(h('div',{class:'card muted'},T('unknown')));return}
   var d=data,pct=d.limitMB>0?Math.min(100,d.usedBytes/(d.limitMB*1048576)*100):0;
   var st=d.state;
-  var msg={ok:['good',T('ok')],warn:['warn',T('warn',{p:Math.floor(pct)})],limit:['bad',T('limit')],blocked:['bad',T('blocked')],off:['bad',T('off')]}[st]||['good',''];
+  var msg={ok:['good',T('ok')],warn:['warn',T('warn',{p:Math.floor(pct)})],limit:['bad',T('limit')],blocked:['bad',T('blocked')],off:['bad',T('off')],cap:['bad',T('cap')],schedule:['bad',T('schedule')]}[st]||['good',''];
   if(st!=='ok'||d.limitMB===0)v.appendChild(h('div',{class:'banner '+msg[0]},h('b',null,T('hello',{n:d.name})),msg[1],
     (d.pending&&st==='warn')?h('button',{class:'go',onclick:ack},T('ack')):null));
   v.appendChild(h('div',{class:'card'},h('div',{class:'row'},h('span',{class:'muted small'},T('used')),h('span',{class:'muted small'},T('resets'))),

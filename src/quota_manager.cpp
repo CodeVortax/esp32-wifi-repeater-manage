@@ -91,6 +91,11 @@ static bool parseMac(const char *s, uint8_t *out) {
 
 // ---- slot table (call with `mux` held) -------------------------------------
 
+// Cut off by the monthly cap (not for whitelisted devices) or by its schedule (for everyone).
+static inline bool extCut(const DeviceUsage &d) {
+    return (d.extBlock & EXT_SCHED) || (!d.whitelisted && (d.extBlock & EXT_MONTH));
+}
+
 static int lastSlotHint = 0;     // packets arrive in runs from one phone: look at its slot first
 
 static int findSlotLocked(const uint8_t *mac) {
@@ -187,7 +192,7 @@ static bool account(const uint8_t *frame, uint16_t plen, uint32_t len, bool uplo
         d.lastSeenMs = millis();
         if (isIp4 && localIp != 0) d.ip = localIp;
 
-        if (!d.whitelisted && !toSelf && (d.blocked || wanOff)) {          // the repeater itself stays reachable: it shows the notice
+        if (!toSelf && ((!d.whitelisted && (d.blocked || wanOff)) || extCut(d))) {          // the repeater itself stays reachable: it shows the notice
             drop = true;
         } else {
             if (!d.whitelisted && !toSelf) {
@@ -935,6 +940,7 @@ bool quota_clientInfo(uint32_t ip, ClientInfo &o) {
                        d.bytesToday >= (uint64_t)d.dailyLimitMB * 1048576ULL;
         o.whitelisted = d.whitelisted;
         o.warnPending = d.warnPending;
+        o.extBlock    = extCut(d) ? d.extBlock : 0;
         break;
     }
     portEXIT_CRITICAL(&mux);
@@ -955,6 +961,7 @@ bool quota_wantsNotice(uint32_t ip, bool isCheck) {
     for (int i = 0; i < MAX_TRACKED_DEVICES; i++) {
         if (!devices[i].active || devices[i].ip != ip) continue;
         DeviceUsage &d = devices[i];
+        if (extCut(d)) { yes = true; break; }
         if (d.whitelisted) break;
         if (d.blocked || wanOff) { yes = true; break; }
         if (d.warnPending && (millis() - d.warnSince) > NOTICE_PENDING_MS) d.warnPending = false;   // nobody looked: stop offering
@@ -973,6 +980,16 @@ void quota_setNoticeEnabled(bool on) {
     p.begin(NVS_QUOTA_NAMESPACE, false);
     p.putBool("notice_on", on);
     p.end();
+}
+
+void quota_setExtBlock(uint8_t userNo, uint8_t bit, bool on) {
+    portENTER_CRITICAL(&mux);
+    for (int i = 0; i < MAX_TRACKED_DEVICES; i++) {
+        if (!devices[i].active || devices[i].userNo != userNo) continue;
+        if (on) devices[i].extBlock |= bit; else devices[i].extBlock &= (uint8_t)~bit;
+        break;
+    }
+    portEXIT_CRITICAL(&mux);
 }
 
 bool quota_ensureDevice(const char *macStr) {

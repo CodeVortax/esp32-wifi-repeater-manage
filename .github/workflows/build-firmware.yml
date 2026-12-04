@@ -107,3 +107,51 @@ jobs:
           files: |
             ${{ env.ARTIFACT }}-*.bin
             ${{ env.ARTIFACT }}-*.bin.sha256
+
+  # One-tap flasher for phones and PCs (ESP Web Tools). Turn it on once: repository Settings > Pages > Source: GitHub Actions.
+  pages:
+    if: github.ref == 'refs/heads/master'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware
+          path: dl
+
+      - name: Build the flasher site
+        run: |
+          mkdir site
+          cp docs/flash/index.html site/index.html
+          cp dl/*-bootloader-0x1000.bin site/bootloader.bin
+          cp dl/*-partitions-0x8000.bin site/partitions.bin
+          cp dl/*-firmware-0x20000.bin  site/firmware.bin
+          VERSION=$(grep -oP '#define FW_VERSION\s+"\K[^"]+' include/config.h)
+          python3 - "$VERSION" <<'PY'
+          import json, sys
+          json.dump({
+            "name": "ESP32 WiFi Repeater Manager",
+            "version": sys.argv[1],
+            "new_install_prompt_erase": False,
+            "builds": [{"chipFamily": "ESP32", "parts": [
+              {"path": "bootloader.bin", "offset": 0x1000},
+              {"path": "partitions.bin", "offset": 0x8000},
+              {"path": "firmware.bin",   "offset": 0x20000}]}]
+          }, open("site/manifest.json", "w"), indent=2)
+          PY
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

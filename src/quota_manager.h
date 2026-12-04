@@ -19,6 +19,7 @@ struct DeviceUsage {
     uint32_t downKbps;                  // this user's speed cap, 0 = unlimited, SPEED_DEFAULT = follow the default
     uint32_t upKbps;
     bool     blocked;                   // manually or auto (quota) blocked
+    uint8_t  extBlock;                  // EXT_MONTH / EXT_SCHED bits set by the policy loop (RAM only, never saved)
     bool     whitelisted;               // never blocked, never limited
     bool     active;                    // slot in use
     bool     online;                    // filled in by quota_snapshot(): associated right now
@@ -92,8 +93,12 @@ struct ClientInfo {
     bool     quotaHit;                  // ... because the daily limit was reached
     bool     whitelisted;
     bool     warnPending;
+    uint8_t  extBlock;                  // EXT_MONTH / EXT_SCHED when one of them is cutting this client off right now
 };
 bool quota_clientInfo(uint32_t ip, ClientInfo &out);
+#define EXT_MONTH 1                                    // monthly cap reached (whitelisted devices are exempt)
+#define EXT_SCHED 2                                    // inside the device's "internet off" hours (also applies to whitelisted ones)
+void quota_setExtBlock(uint8_t userNo, uint8_t bit, bool on);
 void quota_ackNotice(uint32_t ip);                    // "OK, continue" on the 80% notice
 // Should this client's DNS answer lead to the notice page? Blocked / internet off: every name.
 // A fresh 80% notice: only the names phones use to detect a login page (isCheck).

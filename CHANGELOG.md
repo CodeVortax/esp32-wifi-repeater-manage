@@ -12,6 +12,12 @@ Versions follow `FW_VERSION` in `include/config.h`. All releases are betas.
 - Storage layout v2 (cfg, use, hrs, plan rings + the slice log). A board that already ran the first 0.5.0 build reads its counters from the old NVS copy once, then continues in the new layout.
 
 ### Added
+- **Monthly cap enforcement**: an optional per-user share next to the total cap; Telegram warnings at 80% and 100%, and an optional cut-off at 100% (whitelisted devices exempt). See [Rules and alerts](docs/guides/rules.md).
+- **Telegram alerts**: a new device joins, a daily limit reaches 80% / is used up, the upstream is back after an outage, the repeater restarted after a crash or power dip, cap warnings. Each kind can be switched off.
+- **Internet-off hours** per device, with a separate weekend window (default Friday + Saturday). Midnight-crossing windows belong to the day they start.
+- **DNS cache** in the proxy: 24 answers, TTLs counted down, only plain good answers, flushed when the DNS servers change. The System page shows the hit rate.
+- **Restart log**: the last 10 restarts with reason and time, in the storage partition (it uses the last two spare sectors).
+- **Browser flasher**: CI publishes a GitHub Pages page with an ESP Web Tools button that installs or updates the firmware without touching settings (enable Settings > Pages > Source: GitHub Actions once).
 - **Wi-Fi channel check** (System page, advice only): scans on demand, scores channels 1-13 (a network also disturbs the 4 channels either side, strong ones count far more), leaves out your own router and AP, and says whether a clearly quieter one of 1 / 6 / 11 exists. It never changes the channel: a repeater has one radio, so its channel is its router's, and you change that on the router. A scan stalls clients for 2-3 seconds, so it only runs when you press the button. Power-save was already off and both radios already use 20 MHz.
 - **Encrypted backup** (`.vortaxbak`): settings + monthly plan + 12 digests, AES-256-GCM with a PBKDF2-HMAC-SHA256 key, made on the board. Round trip, wrong password and tampering are tested on a PC, and `scripts/vortaxbak.py` opens the file with standard Python crypto. See [Backups](docs/guides/backup.md).
 - **Telegram backup**: sends the encrypted file when a month closes, daily or weekly, or on `/backup` and a dashboard button. A failed send is retried after 5 minutes.

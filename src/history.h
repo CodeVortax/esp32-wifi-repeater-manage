@@ -14,4 +14,6 @@ String history_lastDigestText();                            // one short text ab
 
 String history_rangeJson(uint32_t from, uint32_t to, int user);   // user = -1 for everybody
 String history_planJson();
-bool   history_setPlan(const char *name, int capGB, int resetDay, bool autoRollover);
+bool   history_setPlan(const char *name, int capGB, int resetDay, bool autoRollover, int userCapGB, int enforce);
+struct DeviceUsage;
+void   history_evalCaps(const DeviceUsage *devs, int n);   // warns and cuts off at the monthly cap (called every 20 s)

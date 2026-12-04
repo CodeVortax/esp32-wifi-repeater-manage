@@ -5,6 +5,7 @@
 #include "wifi_repeater.h"
 #include "quota_manager.h"
 #include "history.h"
+#include "policy.h"
 #include "channel_scan.h"
 #include <ESPmDNS.h>
 #include "dns_monitor.h"
@@ -45,7 +46,8 @@ void setup() {
     configTzTime(TZ_INFO, NTP_SERVER);   // time zone + DST aware, so the daily reset fires at local midnight
 
     quota_init();                        // needs the AP netif, so after wifiRepeater_init()
-    history_init();                      // monthly plan + 5-minute usage history (needs the storage partition)
+    history_init();
+    policy_init();                       // restart log, schedules, alerts and the monthly-cap checks                      // monthly plan + 5-minute usage history (needs the storage partition)
     apps_loadCustom();                   // rules you taught it from the dashboard
     adblock_init();                      // your hosts file + the on/off switch; before the DNS task starts
     dnsMonitor_init();                   // background task
@@ -59,6 +61,7 @@ void setup() {
 void loop() {
     quota_loop();
     history_loop();
+    policy_loop();
     channelScan_loop();
     webServer_loop();
     checkFactoryReset();

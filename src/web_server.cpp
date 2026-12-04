@@ -8,6 +8,9 @@
 #include "apps.h"
 #include "embedded_ui.h"
 #include "history.h"
+#include "notify.h"
+#include "schedule.h"
+#include "policy.h"
 #include "channel_scan.h"
 #include "backup.h"
 #include "backup_crypto.h"
@@ -201,20 +204,7 @@ static void redirectToUsage(AsyncWebServerRequest *req) {
 
 static bool uiMissing = false;           // the firmware was built without the dashboard pages
 
-static const char *resetReasonText() {
-    switch (esp_reset_reason()) {
-        case ESP_RST_POWERON:   return "power on";
-        case ESP_RST_EXT:       return "reset button";
-        case ESP_RST_SW:        return "restart from the dashboard";
-        case ESP_RST_PANIC:     return "crash";
-        case ESP_RST_INT_WDT:   return "watchdog (interrupt)";
-        case ESP_RST_TASK_WDT:  return "watchdog (task stuck)";
-        case ESP_RST_WDT:       return "watchdog";
-        case ESP_RST_BROWNOUT:  return "power dip (brownout)";
-        case ESP_RST_DEEPSLEEP: return "deep sleep";
-        default:                return "unknown";
-    }
-}
+static const char *resetReasonText() { return policy_reasonText(esp_reset_reason()); }
 
 static String buildStatusJson() {
     JsonDocument doc;
@@ -403,6 +393,8 @@ void webServer_init() {
         if (quota_internetOff() && !ci.whitelisted) state = "off";
         else if (ci.quotaHit)                        state = "limit";
         else if (ci.blocked)                         state = "blocked";
+        else if (ci.extBlock & EXT_SCHED)            state = "schedule";
+        else if (ci.extBlock & EXT_MONTH)            state = "cap";
         else if (ci.limitMB && pct >= QUOTA_WARN_PERCENT) state = "warn";
         char label[40];
         if (ci.name[0]) strlcpy(label, ci.name, sizeof(label)); else snprintf(label, sizeof(label), "User %u", ci.userNo);
@@ -766,6 +758,60 @@ void webServer_init() {
         req->send(200, "text/plain", "ok");
     });
 
+    // ---- Telegram alerts, internet-off hours, restart log ----
+    server.on("/api/alerts", HTTP_GET, [](AsyncWebServerRequest *req) {
+        if (!guard(req, false)) return;
+        sendJson(req, 200, String("{\"mask\":") + alerts_mask() + ",\"telegram\":" + (settings_telegramConfigured() ? "true" : "false") + "}");
+    });
+    server.on("/api/alerts", HTTP_POST, [](AsyncWebServerRequest *req) {
+        if (!guard(req, true)) return;
+        uint32_t m = 0;
+        if (!parseUInt(param(req, "mask"), ALERT_ALL, m)) { req->send(400, "text/plain", "mask 0-31"); return; }
+        alerts_set((uint8_t)m);
+        sendJson(req, 200, "{\"ok\":true}");
+    });
+    server.on("/api/restarts", HTTP_GET, [](AsyncWebServerRequest *req) {
+        if (!guard(req, false)) return;
+        sendJson(req, 200, policy_restartsJson());
+    });
+    server.on("/api/schedules", HTTP_GET, [](AsyncWebServerRequest *req) {
+        if (!guard(req, false)) return;
+        DeviceUsage *devs = (DeviceUsage *)calloc(MAX_TRACKED_DEVICES, sizeof(DeviceUsage));
+        if (!devs) { req->send(503, "text/plain", "low memory"); return; }
+        int n = quota_snapshot(devs, MAX_TRACKED_DEVICES);
+        JsonDocument doc;
+        doc["weekend"] = schedule_weekendMask();
+        JsonArray arr = doc["devices"].to<JsonArray>();
+        for (int i = 0; i < n; i++) {
+            Sched s; memset(&s, 0, sizeof(s));
+            schedule_get(devs[i].mac, s);
+            JsonObject o = arr.add<JsonObject>();
+            o["mac"] = devs[i].macStr; o["user"] = devs[i].userNo; o["name"] = devs[i].name;
+            JsonArray wd = o["wd"].to<JsonArray>(); wd.add(s.wd.start); wd.add(s.wd.end);
+            JsonArray we = o["we"].to<JsonArray>(); we.add(s.we.start); we.add(s.we.end);
+        }
+        free(devs);
+        String out; serializeJson(doc, out);
+        sendJson(req, 200, out);
+    });
+    server.on("/api/schedules", HTTP_POST, [](AsyncWebServerRequest *req) {
+        if (!guard(req, true)) return;
+        uint8_t mac[6];
+        uint32_t v[4];
+        const char *keys[4] = {"wdS", "wdE", "weS", "weE"};
+        if (!schedule_parseMac(param(req, "mac").c_str(), mac)) { req->send(400, "text/plain", "bad mac"); return; }
+        for (int i = 0; i < 4; i++) if (!parseUInt(param(req, keys[i]), 1439, v[i])) { req->send(400, "text/plain", "times are minutes 0-1439"); return; }
+        if (!schedule_set(mac, {(uint16_t)v[0], (uint16_t)v[1]}, {(uint16_t)v[2], (uint16_t)v[3]})) { req->send(409, "text/plain", "too many schedules (24 devices at most)"); return; }
+        sendJson(req, 200, "{\"ok\":true}");
+    });
+    server.on("/api/schedules/weekend", HTTP_POST, [](AsyncWebServerRequest *req) {
+        if (!guard(req, true)) return;
+        uint32_t m = 0;
+        if (!parseUInt(param(req, "mask"), 127, m)) { req->send(400, "text/plain", "mask 0-127"); return; }
+        schedule_setWeekendMask((uint8_t)m);
+        sendJson(req, 200, "{\"ok\":true}");
+    });
+
     // ---- channel check (advice only) ----
     server.on("/api/channels", HTTP_GET, [](AsyncWebServerRequest *req) {
         if (!guard(req, false)) return;
@@ -814,7 +860,13 @@ void webServer_init() {
             req->send(400, "text/plain", "capGB 0-100000 and resetDay 1-28 are required");
             return;
         }
-        if (!history_setPlan(param(req, "name").c_str(), (int)cap, (int)day, param(req, "auto") == "1")) {
+        uint32_t ucap = 0, enf = 0;
+        String us = param(req, "userCapGB"), es = param(req, "enforce");
+        if ((us.length() && !parseUInt(us, 100000, ucap)) || (es.length() && !parseUInt(es, 2, enf))) {
+            req->send(400, "text/plain", "userCapGB 0-100000 and enforce 0-2");
+            return;
+        }
+        if (!history_setPlan(param(req, "name").c_str(), (int)cap, (int)day, param(req, "auto") == "1", (int)ucap, (int)enf)) {
             req->send(400, "text/plain", "bad plan name");
             return;
         }
@@ -901,6 +953,7 @@ void webServer_init() {
         doc["heapMin"]   = si.heapMin;    doc["heapBlock"] = si.heapMaxBlock;
         doc["flashChip"] = si.flashChip;  doc["appSlot"] = si.appSlot;    doc["appUsed"] = si.appUsed;
         doc["storeTotal"] = si.storeTotal; doc["storeUsed"] = si.storeUsed;
+        { uint32_t h, m; dnsMonitor_cacheStats(h, m); doc["dnsHits"] = h; doc["dnsMisses"] = m; }
         doc["nvsTotal"]  = si.nvsTotal;   doc["nvsUsed"] = si.nvsUsed;
         doc["cpu"]       = si.cpuMHz;
         String out;

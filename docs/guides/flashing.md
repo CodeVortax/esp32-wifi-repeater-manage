@@ -8,6 +8,10 @@ The flash has ONE firmware slot (`factory`, 3.3 MB at `0x20000`) and a `storage`
 | `...-firmware-0x20000.bin` | `0x20000` | **Every update.** Settings, counters and the storage partition stay |
 | `...-bootloader-0x1000.bin` + `...-partitions-0x8000.bin` + the firmware | `0x1000`, `0x8000`, `0x20000` | Moving a board from the old two-slot layout **without losing its settings** |
 
+## From the browser (one tap)
+
+Once the repository's **Settings > Pages > Source** is set to **GitHub Actions**, every push to `master` publishes a flasher page: `https://<your-user>.github.io/esp32-wifi-repeater-manage/`. Plug the board into a computer, press **Install / update the firmware** and pick the port. The same button does a first install and every update, and writes only the bootloader, partition table and firmware, so settings and usage data stay. It also moves a board from the old two-slot layout.
+
 ## Every update (one file)
 
 ```bash

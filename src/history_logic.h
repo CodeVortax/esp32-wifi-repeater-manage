@@ -7,7 +7,7 @@
 
 #define PLAN_USERS    16
 #define PLAN_MONTHS   12
-#define PLAN_MAGIC    0x504C4E32u      // "2NLP"
+#define PLAN_MAGIC    0x504C4E33u      // "3NLP": v3 adds the per-user cap and the enforcement level
 
 // ---------------- 5-minute slices ----------------
 // payload (88 bytes): ts5 (u32, epoch seconds / 300) | n (u8) | 3 spare | n x { user u8, bytes u32 }
@@ -90,7 +90,8 @@ static inline double range_avgMbps(const RangeAcc &r) {
 }
 
 // ---------------- monthly plan ----------------
-struct PlanCfg { char name[24]; uint16_t capGB; uint8_t resetDay; uint8_t autoRollover; };
+// enforce: 0 = just show, 1 = warn on Telegram at 80% and 100%, 2 = also cut off at 100% (whitelisted devices are exempt)
+struct PlanCfg { char name[24]; uint16_t capGB; uint8_t resetDay; uint8_t autoRollover; uint16_t userCapGB; uint8_t enforce; uint8_t rsv; };
 
 struct DayEntry { uint8_t user; uint32_t kb; uint32_t appKB[APP_COUNT]; };
 
@@ -103,6 +104,8 @@ struct PlanState {
     int32_t  cycleIdx;                        // year*12 + month index of the running cycle, 0 = not started
     uint8_t  cycleN, nDigests, rsv[2];
     uint8_t  cycleUser[PLAN_USERS];
+    uint8_t  warnUser[PLAN_USERS], warnLvl[PLAN_USERS];   // highest warning already sent this cycle, per user number
+    uint8_t  totalWarn, rsv2[3];
     uint32_t cycleKB[PLAN_USERS];
     uint32_t cycleAppKB[PLAN_USERS][APP_COUNT];
     MonthDigest digests[PLAN_MONTHS];         // oldest first
@@ -170,9 +173,37 @@ static inline bool plan_advance(PlanState &p, int year, int month, int day) {
     }
     plan_makeDigest(p, p.digests[p.nDigests++]);
     p.cycleN = 0;
+    memset(p.warnUser, 0, sizeof(p.warnUser)); memset(p.warnLvl, 0, sizeof(p.warnLvl)); p.totalWarn = 0;
     memset(p.cycleUser, 0, sizeof(p.cycleUser));
     memset(p.cycleKB, 0, sizeof(p.cycleKB));
     memset(p.cycleAppKB, 0, sizeof(p.cycleAppKB));
     p.cycleIdx = idx;
+    return true;
+}
+
+// ---------------- monthly cap levels ----------------
+// 0 = below 80%, 1 = 80% or more, 2 = 100% or more. capKB 0 = no cap.
+static inline int cap_level(uint64_t usedKB, uint64_t capKB) {
+    if (!capKB) return 0;
+    if (usedKB >= capKB) return 2;
+    if (usedKB * 5 >= capKB * 4) return 1;
+    return 0;
+}
+
+// True once per level and cycle: the caller sends the message when this returns true.
+static inline bool cap_newLevel(PlanState &p, uint8_t user, int level) {
+    if (level <= 0) return false;
+    int free_ = -1;
+    for (int i = 0; i < PLAN_USERS; i++) {
+        if (p.warnUser[i] == user && p.warnLvl[i]) { if (p.warnLvl[i] >= level) return false; p.warnLvl[i] = (uint8_t)level; return true; }
+        if (free_ < 0 && !p.warnLvl[i]) free_ = i;
+    }
+    if (free_ < 0) return false;
+    p.warnUser[free_] = user; p.warnLvl[free_] = (uint8_t)level;
+    return true;
+}
+static inline bool cap_newTotalLevel(PlanState &p, int level) {
+    if (level <= (int)p.totalWarn) return false;
+    p.totalWarn = (uint8_t)level;
     return true;
 }

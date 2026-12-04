@@ -13,6 +13,9 @@
 #include "blocklog.h"
 #include "history_logic.h"
 #include "channel_score.h"
+#include "dns_cache.h"
+#include "schedule_logic.h"
+#include "bootlog.h"
 #include <string>
 
 static int failures = 0, checks = 0;
@@ -659,6 +662,135 @@ static void testChannels() {
     CHECK(!chan_shouldMove(r, 0) && !chan_shouldMove(r, 99));
 }
 
+// ---- DNS cache ----
+static int mkQuery(uint8_t *q, const char *name, int qtype, uint16_t id, bool edns) {
+    memset(q, 0, 64);
+    q[0] = id >> 8; q[1] = id; q[2] = 0x01; q[5] = 1; q[11] = edns ? 1 : 0;
+    int o = 12;
+    const char *p = name;
+    while (*p) { const char *d = strchr(p, '.'); int l = d ? (int)(d - p) : (int)strlen(p); q[o++] = l; memcpy(q + o, p, l); o += l; p += l; if (d) p++; }
+    q[o++] = 0; q[o++] = qtype >> 8; q[o++] = qtype; q[o++] = 0; q[o++] = 1;
+    return o;
+}
+static int mkReply(uint8_t *r, const uint8_t *q, int qlen, uint32_t ttl, int rcode, bool tc, int answers) {
+    memcpy(r, q, qlen);
+    r[2] = 0x81 | (tc ? 0x02 : 0); r[3] = 0x80 | rcode; r[7] = answers; r[11] = 0;
+    int o = qlen;
+    for (int i = 0; i < answers; i++) {
+        r[o++] = 0xC0; r[o++] = 0x0C; r[o++] = 0; r[o++] = 1; r[o++] = 0; r[o++] = 1;
+        r[o++] = ttl >> 24; r[o++] = ttl >> 16; r[o++] = ttl >> 8; r[o++] = ttl; r[o++] = 0; r[o++] = 4;
+        r[o++] = 93; r[o++] = 184; r[o++] = 216; r[o++] = 34;
+    }
+    return o;
+}
+static void testDnsCache() {
+    static DnsCache c; memset(&c, 0, sizeof(c));
+    uint8_t q[64], q2[64], r[400], out[400];
+    int ql = mkQuery(q, "Example.COM", 1, 0x1234, false), ql2 = mkQuery(q2, "example.com", 1, 0xBEEF, false);
+    uint64_t k1, k2, k3, k4;
+    CHECK(dnsc_makeKey(q, ql, k1) && dnsc_makeKey(q2, ql2, k2) && k1 == k2);                 // case-insensitive
+    uint8_t q3[64]; int ql3 = mkQuery(q3, "example.com", 28, 1, false);
+    CHECK(dnsc_makeKey(q3, ql3, k3) && k3 != k1);                                            // AAAA is another question
+    uint8_t q4[64]; int ql4 = mkQuery(q4, "example.com", 1, 1, true);
+    CHECK(dnsc_makeKey(q4, ql4, k4) && k4 != k1);                                            // EDNS changes the key
+    CHECK(!dnsc_makeKey(q, 10, k1) && !dnsc_makeKey(r, 5, k1));
+
+    int rl = mkReply(r, q, ql, 300, 0, false, 1);
+    CHECK(dnsc_get(c, k1, q2, out, sizeof(out), 1000) == 0 && c.misses == 1);
+    dnsc_put(c, k1, r, rl, 1000);
+    int gl = dnsc_get(c, k1, q2, out, sizeof(out), 1000 + 100 * 1000);
+    CHECK(gl == rl && out[0] == 0xBE && out[1] == 0xEF);                                     // the asker's own id
+    uint32_t ttl = dnsc_rd32(out + ql + 6);
+    CHECK(ttl == 200);                                                                       // counted down by the 100 s it sat in the cache
+    CHECK(dnsc_get(c, k1, q2, out, sizeof(out), 1000 + 301 * 1000) == 0);                    // expired
+    CHECK(c.hits == 1);
+
+    memset(&c, 0, sizeof(c));
+    dnsc_put(c, k1, mkReply(r, q, ql, 300, 3, false, 0) ? r : r, mkReply(r, q, ql, 300, 3, false, 0), 0);      // NXDOMAIN
+    CHECK(dnsc_get(c, k1, q, out, sizeof(out), 1) == 0);
+    dnsc_put(c, k1, r, mkReply(r, q, ql, 300, 0, true, 1), 0);                                // truncated
+    CHECK(dnsc_get(c, k1, q, out, sizeof(out), 1) == 0);
+    dnsc_put(c, k1, r, mkReply(r, q, ql, 5, 0, false, 1), 0);                                 // TTL below 20 s
+    CHECK(dnsc_get(c, k1, q, out, sizeof(out), 1) == 0);
+    rl = mkReply(r, q, ql, 300, 0, false, 1);
+    dnsc_put(c, k1, r, rl - 3, 0);                                                            // cut short: does not parse
+    CHECK(dnsc_get(c, k1, q, out, sizeof(out), 1) == 0);
+    rl = mkReply(r, q, ql, 99999, 0, false, 1);
+    dnsc_put(c, k1, r, rl, 0);
+    CHECK(dnsc_get(c, k1, q, out, sizeof(out), 599 * 1000) > 0 && dnsc_get(c, k1, q, out, sizeof(out), 601 * 1000) == 0);   // capped at 10 minutes
+    dnsc_flush(c);
+    CHECK(dnsc_get(c, k1, q, out, sizeof(out), 2) == 0);
+
+    memset(&c, 0, sizeof(c));                                                                 // full cache: the oldest goes
+    uint64_t keys[DNSC_ENTRIES + 1];
+    for (int i = 0; i <= DNSC_ENTRIES; i++) {
+        char nm[32]; snprintf(nm, sizeof(nm), "host%d.example.org", i);
+        uint8_t qq[64]; int l = mkQuery(qq, nm, 1, 1, false);
+        dnsc_makeKey(qq, l, keys[i]);
+        int rr = mkReply(r, qq, l, 300, 0, false, 1);
+        dnsc_put(c, keys[i], r, rr, 100 + i);
+    }
+    CHECK(dnsc_get(c, keys[0], q, out, sizeof(out), 200) == 0 && dnsc_get(c, keys[DNSC_ENTRIES], q, out, sizeof(out), 200) > 0 && dnsc_get(c, keys[1], q, out, sizeof(out), 200) > 0);
+    memset(&c, 0, sizeof(c));                                                                 // millis() about to wrap
+    rl = mkReply(r, q, ql, 300, 0, false, 1);
+    dnsc_put(c, k1, r, rl, 0xFFFFFF00u);
+    CHECK(dnsc_get(c, k1, q, out, sizeof(out), 0xFFFFFF00u + 60000u) > 0);
+}
+
+// ---- schedules ----
+static void testSchedule() {
+    Sched s; memset(&s, 0, sizeof(s));
+    s.wd = {23 * 60, 7 * 60};                 // school nights: 23:00 - 07:00
+    s.we = {1 * 60, 9 * 60};                  // Fri / Sat nights: 01:00 - 09:00
+    uint8_t wk = WEEKEND_DEFAULT;             // Friday + Saturday
+    // Thursday (4) evening uses the weekday window; the part after midnight runs into Friday (weekend) morning
+    CHECK(sched_blocked(s, 4, 23 * 60 + 30, wk));
+    CHECK(sched_blocked(s, 5, 0 * 60 + 30, wk));          // Friday 00:30: last night's window
+    CHECK(sched_blocked(s, 5, 6 * 60 + 59, wk));
+    CHECK(sched_blocked(s, 5, 7 * 60, wk) && !sched_blocked(s, 5, 9 * 60, wk));          // Friday 07:00: yesterday's window is over, today's (01:00-09:00) is running
+    CHECK(!sched_blocked(s, 5, 12 * 60, wk));
+    CHECK(!sched_blocked(s, 5, 22 * 60, wk));             // Friday evening: the weekend window starts at 01:00, not 22:00
+    CHECK(sched_blocked(s, 6, 1 * 60 + 5, wk));           // Saturday 01:05
+    CHECK(!sched_blocked(s, 0, 2 * 60, wk));              // Sunday 02:00: Saturday's weekend window ended at 09:00 only if it started at 01:00 that day, not after midnight
+    CHECK(!sched_blocked(s, 1, 12 * 60, wk));             // Monday noon
+    CHECK(sched_blocked(s, 1, 23 * 60, wk) && sched_blocked(s, 2, 3 * 60, wk));
+    Sched none; memset(&none, 0, sizeof(none));
+    CHECK(!sched_blocked(none, 3, 0, wk) && !sched_blocked(none, 3, 800, wk));
+    Sched same = none; same.wd = {600, 600};
+    CHECK(!sched_blocked(same, 2, 600, wk));              // start == end means "no window"
+    Sched day = none; day.wd = {8 * 60, 14 * 60};         // a window inside one day
+    CHECK(sched_blocked(day, 2, 9 * 60, wk) && !sched_blocked(day, 2, 14 * 60, wk) && !sched_blocked(day, 3, 7 * 60, wk));
+    CHECK(sched_valid({0, 1439}) && !sched_valid({0, 1440}));
+}
+
+// ---- restart log ----
+static void testBootlog() {
+    BootLog b; bootlog_init(b);
+    CHECK(!bootlog_stamp(b, 1800000000u, 10));            // nothing to stamp
+    for (int i = 1; i <= 13; i++) bootlog_push(b, (uint8_t)i);
+    CHECK(b.n == BOOTLOG_ENTRIES && b.boots == 13 && b.e[0].reason == 13 && b.e[9].reason == 4);
+    CHECK(!bootlog_stamp(b, 5, 1));                        // clock not set yet
+    CHECK(bootlog_stamp(b, 1800000100u, 100) && b.e[0].epoch == 1800000000u);
+    CHECK(!bootlog_stamp(b, 1800000200u, 200));            // already stamped
+    bootlog_push(b, 1);
+    CHECK(b.e[0].epoch == 0 && b.e[1].epoch == 1800000000u);
+}
+
+// ---- monthly cap ----
+static void testCap() {
+    CHECK(cap_level(0, 1000) == 0 && cap_level(799, 1000) == 0 && cap_level(800, 1000) == 1 && cap_level(999, 1000) == 1 && cap_level(1000, 1000) == 2);
+    CHECK(cap_level(5000, 0) == 0);
+    PlanState *p = new PlanState; plan_defaults(*p);
+    CHECK(cap_newLevel(*p, 3, 1) && !cap_newLevel(*p, 3, 1) && cap_newLevel(*p, 3, 2) && !cap_newLevel(*p, 3, 1) && !cap_newLevel(*p, 3, 2));
+    CHECK(cap_newLevel(*p, 4, 1) && !cap_newLevel(*p, 5, 0));
+    CHECK(cap_newTotalLevel(*p, 1) && !cap_newTotalLevel(*p, 1) && cap_newTotalLevel(*p, 2));
+    DayEntry d; memset(&d, 0, sizeof(d)); d.user = 3; d.kb = 10;
+    plan_advance(*p, 2026, 3, 1); plan_addDay(*p, &d, 1);
+    CHECK(plan_advance(*p, 2026, 4, 1));
+    CHECK(p->totalWarn == 0 && p->warnLvl[0] == 0 && cap_newLevel(*p, 3, 1));              // a new cycle warns again
+    delete p;
+}
+
 int main() {
     testClassify();
     testCustomRules();
@@ -676,6 +808,10 @@ int main() {
     testLog();
     testHistory();
     testChannels();
+    testDnsCache();
+    testSchedule();
+    testBootlog();
+    testCap();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

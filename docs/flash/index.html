@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flash the ESP32 WiFi Repeater</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.4rem; }
+  code { background: rgba(127,127,127,.18); padding: .1em .35em; border-radius: 4px; }
+  .note { opacity: .75; font-size: .92rem; }
+  esp-web-install-button button { font-size: 1rem; padding: .7rem 1.2rem; border-radius: 8px; border: 0; background: #4c8dff; color: #fff; cursor: pointer; }
+</style>
+</head>
+<body>
+<h1>ESP32 WiFi Repeater Manager</h1>
+<p>Plug the board into this computer with a USB cable, press the button and pick its serial port.</p>
+<p><esp-web-install-button manifest="manifest.json"><button slot="activate">Install / update the firmware</button></esp-web-install-button></p>
+<ul>
+  <li>The same button does a first install <b>and</b> every update. It writes the bootloader, the partition table and the firmware only, so your settings (NVS) and usage data (the storage partition) are kept.</li>
+  <li>Needs Chrome or Edge (Web Serial). On Android it may work with a USB-OTG cable; if the button is greyed out, use a computer.</li>
+  <li>If it cannot connect, hold <code>BOOT</code> on the board while it says "Connecting...".</li>
+  <li>Moving a board from the old two-slot layout? This button does it and keeps the settings.</li>
+</ul>
+<p class="note">Files come from the latest build of the <code>master</code> branch. Other versions: the Releases page of the repository.</p>
+<script type="module" src="https://unpkg.com/esp-web-tools@10.1.1/dist/web/install-button.js?module"></script>
+</body>
+</html>

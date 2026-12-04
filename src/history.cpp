@@ -1,6 +1,7 @@
 #include "history.h"
 #include "blockstore.h"
 #include "tgbackup.h"
+#include "notify.h"
 #include "quota_manager.h"
 #include "config.h"
 #include <ArduinoJson.h>
@@ -142,6 +143,7 @@ String history_planJson() {
     JsonObject cfg = doc["cfg"].to<JsonObject>();
     cfg["name"] = plan.cfg.name; cfg["capGB"] = plan.cfg.capGB;
     cfg["resetDay"] = plan.cfg.resetDay; cfg["autoRollover"] = plan.cfg.autoRollover != 0;
+    cfg["userCapGB"] = plan.cfg.userCapGB; cfg["enforce"] = plan.cfg.enforce;
 
     JsonObject cyc = doc["cycle"].to<JsonObject>();
     char lab[16];
@@ -190,8 +192,8 @@ String history_planJson() {
     return out;
 }
 
-bool history_setPlan(const char *name, int capGB, int resetDay, bool autoRollover) {
-    if (capGB < 0 || capGB > 100000 || resetDay < 1 || resetDay > 28) return false;
+bool history_setPlan(const char *name, int capGB, int resetDay, bool autoRollover, int userCapGB, int enforce) {
+    if (capGB < 0 || capGB > 100000 || resetDay < 1 || resetDay > 28 || userCapGB < 0 || userCapGB > 100000 || enforce < 0 || enforce > 2) return false;
     size_t len = name ? strlen(name) : 0;
     if (len >= sizeof(plan.cfg.name)) return false;
     for (size_t i = 0; i < len; i++) if ((uint8_t)name[i] < 0x20 || name[i] == 0x7F) return false;
@@ -199,6 +201,8 @@ bool history_setPlan(const char *name, int capGB, int resetDay, bool autoRollove
     plan.cfg.capGB = (uint16_t)capGB;
     plan.cfg.resetDay = (uint8_t)resetDay;
     plan.cfg.autoRollover = autoRollover ? 1 : 0;
+    plan.cfg.userCapGB = (uint16_t)userCapGB;
+    plan.cfg.enforce = (uint8_t)enforce;
     savePlan();
     return true;
 }
@@ -229,4 +233,34 @@ String history_lastDigestText() {
     String out = line;
     if (m.capGB) { snprintf(line, sizeof(line), " of %u GB", m.capGB); out += line; }
     return out;
+}
+
+// Monthly cap: the share of the cycle each user (and everybody together) has used, today included.
+void history_evalCaps(const DeviceUsage *devs, int n) {
+    uint64_t capKB = (uint64_t)plan.cfg.capGB * 1048576ULL, userKB = (uint64_t)plan.cfg.userCapGB * 1048576ULL;
+    uint64_t total = 0;
+    for (int i = 0; i < plan.cycleN; i++) total += plan.cycleKB[i];
+    for (int i = 0; i < n; i++) total += devs[i].bytesToday / 1024;
+    int totalLevel = plan.cfg.enforce ? cap_level(total, capKB) : 0;
+    bool changed = false;
+    if (plan.cfg.enforce >= 1 && cap_newTotalLevel(plan, totalLevel)) {
+        changed = true;
+        notify_post(ALERT_CAP, "%s: %s of the monthly cap used (%.0f of %u GB).", plan.cfg.name,
+                    totalLevel == 2 ? "100%" : "80%", total / 1048576.0, plan.cfg.capGB);
+    }
+    for (int i = 0; i < n; i++) {
+        const DeviceUsage &d = devs[i];
+        uint64_t used = d.bytesToday / 1024;
+        for (int k = 0; k < plan.cycleN; k++) if (plan.cycleUser[k] == d.userNo) used += plan.cycleKB[k];
+        int lvl = plan.cfg.enforce ? cap_level(used, userKB) : 0;
+        if (plan.cfg.enforce >= 1 && cap_newLevel(plan, d.userNo, lvl)) {
+            changed = true;
+            char who[40];
+            if (d.name[0]) snprintf(who, sizeof(who), "%s", d.name); else snprintf(who, sizeof(who), "User %u", d.userNo);
+            notify_post(ALERT_CAP, "%s used %s of the monthly share (%u GB).", who, lvl == 2 ? "100%" : "80%", plan.cfg.userCapGB);
+        }
+        bool cut = plan.cfg.enforce == 2 && !d.whitelisted && (lvl == 2 || totalLevel == 2);
+        if (cut != ((d.extBlock & EXT_MONTH) != 0)) quota_setExtBlock(d.userNo, EXT_MONTH, cut);
+    }
+    if (changed) savePlan();
 }

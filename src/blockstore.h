@@ -4,7 +4,7 @@
 // is re-flashed, because updates never touch this partition.
 #include <Arduino.h>
 
-enum StoreId : uint8_t { STORE_CFG = 0, STORE_USE = 1, STORE_HRS = 2, STORE_PLAN = 3, STORE_COUNT };
+enum StoreId : uint8_t { STORE_CFG = 0, STORE_USE = 1, STORE_HRS = 2, STORE_PLAN = 3, STORE_BOOT = 4, STORE_COUNT };
 
 bool     store_begin();                       // finds the partition; false on a board still on the old table
 bool     store_available();

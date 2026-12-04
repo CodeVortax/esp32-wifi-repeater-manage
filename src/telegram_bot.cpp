@@ -6,6 +6,7 @@
 #include "wifi_repeater.h"
 #include "backup.h"
 #include "tgbackup.h"
+#include "notify.h"
 #include "history.h"
 #include <esp_heap_caps.h>
 #include <WiFiClientSecure.h>
@@ -159,6 +160,9 @@ static void telegramTask(void *) {
             }
             updates = bot.getUpdates(bot.last_message_received + 1);
         }
+
+        char note[170];
+        for (int k = 0; k < 3 && owner.length() && notify_take(note, sizeof(note)); k++) bot.sendMessage(owner, note, "");   // alerts
 
         uint32_t nowEp = (uint32_t)time(nullptr);
         if (nowEp > 1700000000 && tgbackup_due(nowEp)) {

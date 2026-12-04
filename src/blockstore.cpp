@@ -12,12 +12,13 @@
 //   hrs   ~10 KB   3 sectors x  6 slots  sectors  48-65   (hourly picture, every 10 minutes)
 //   plan  ~6 KB    2 sectors x  6 slots  sectors  66-77   (monthly plan + 12 monthly digests, once a day)
 //   log   96 B records, 42 per sector, 48 sectors  78-125 (about 2000 slices of 5 minutes = 7 days)
-//   sectors 126-127 are spare
+//   boot  ~0.1 KB  1 sector  x  2 slots  sectors 126-127  (the last 10 restarts and why)
 static const RingStream STREAMS[STORE_COUNT] = {
     {0,  1,  8, RING_MAGIC + 0},
     {8,  2, 20, RING_MAGIC + 1},
     {48, 3,  6, RING_MAGIC + 2},
     {66, 2,  6, RING_MAGIC + 3},
+    {126, 1, 2, RING_MAGIC + 4},
 };
 static const LogCfg LOG = {78, 48, 96};
 

@@ -1,4 +1,5 @@
 #include "dns_monitor.h"
+#include "dns_cache.h"
 #include "config.h"
 #include "wifi_repeater.h"
 #include "apps.h"
@@ -101,6 +102,11 @@ struct TopRow { uint32_t ip; TopDomain d[TOP_PER_CLIENT]; };
 static TopRow topRows[TOP_CLIENTS];
 static int    topDay = -1;
 
+static DnsCache dnsCache;                 // the DNS task is the only one that touches it
+static volatile bool cacheFlush = false;
+
+void dnsMonitor_cacheStats(uint32_t &hits, uint32_t &misses) { hits = dnsCache.hits; misses = dnsCache.misses; }
+
 static void noteTop(IPAddress ip, const char *domain, uint8_t app) {
     if (ignorable(domain)) return;
     char base[40];
@@ -197,6 +203,7 @@ bool dnsMonitor_setUpstream(uint8_t preset, const char *ipA, const char *ipB, St
         customB = (uint32_t)b;
     }
     presetSel = preset;
+    cacheFlush = true;                                          // answers from the old servers must not outlive the change
     Preferences p;
     p.begin("dnsup", false);
     p.putUChar("p", preset);
@@ -308,7 +315,11 @@ static void dnsTask(void *) {
         // Ask the first server; if it stays silent, the second one.
         IPAddress servers[2];
         dnsMonitor_servers(servers[0], servers[1]);
-        int respLen = 0;
+        if (cacheFlush) { cacheFlush = false; dnsc_flush(dnsCache); }
+        uint64_t ckey = 0;
+        bool cacheable = dnsc_makeKey(query, len, ckey);
+        int respLen = cacheable ? dnsc_get(dnsCache, ckey, query, reply, sizeof(reply), millis()) : 0;   // a hit skips the upstream
+        bool fromCache = respLen > 0;
         for (int k = 0; k < 2 && respLen == 0; k++) {
             if (servers[k] == IPAddress(0, 0, 0, 0)) continue;
             WiFiUDP upstream;
@@ -331,6 +342,8 @@ static void dnsTask(void *) {
             }
             upstream.stop();
         }
+
+        if (respLen > 0 && !fromCache && cacheable) dnsc_put(dnsCache, ckey, reply, respLen, millis());
 
         if (respLen > 0) {
             // Remember which app these addresses belong to, so the bytes that follow can be counted for it.
