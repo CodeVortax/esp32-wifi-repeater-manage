@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#define DNSC_ENTRIES   24
+#define DNSC_ENTRIES   16          // every entry holds a full reply: keep static RAM small
 #define DNSC_MAX_REPLY 320
 #define DNSC_MIN_TTL   20
 #define DNSC_MAX_TTL   600

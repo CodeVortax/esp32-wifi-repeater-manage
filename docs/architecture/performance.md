@@ -20,7 +20,7 @@ plan once a day) is far away from the packet path.
 
 - The device table is small and fixed (`MAX_TRACKED_DEVICES`, 16 by default). The last used
   slot is checked first, because frames arrive in runs from one phone.
-- App attribution is a direct-mapped, two-way cache (256 sets) instead of a search: the DNS
+- App attribution is a direct-mapped, two-way cache (128 sets) instead of a search: the DNS
   answer fills it, and a frame only hashes its remote address.
 - The microsecond timer is read only when a speed cap is actually configured. With no cap,
   there are no token buckets to refill.
@@ -32,7 +32,7 @@ plan once a day) is far away from the packet path.
 ## What keeps DNS fast
 
 - The DNS task is the only writer of its log and cache, so the cache needs no lock.
-- Answers are cached (24 entries) with their TTLs counted down; a hit never leaves the chip.
+- Answers are cached (16 entries) with their TTLs counted down; a hit never leaves the chip.
 - The upstream UDP socket is opened once and reused, instead of one socket per lookup.
 - Query and reply buffers are 1232 bytes, the usual EDNS0 size, so modern clients' queries
   are not dropped.

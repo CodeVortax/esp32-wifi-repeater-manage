@@ -15,7 +15,7 @@ Versions follow `FW_VERSION` in `include/config.h`. All releases are betas.
 - **Monthly cap enforcement**: an optional per-user share next to the total cap; Telegram warnings at 80% and 100%, and an optional cut-off at 100% (whitelisted devices exempt). See [Rules and alerts](docs/guides/rules.md).
 - **Telegram alerts**: a new device joins, a daily limit reaches 80% / is used up, the upstream is back after an outage, the repeater restarted after a crash or power dip, cap warnings. Each kind can be switched off.
 - **Internet-off hours** per device, with a separate weekend window (default Friday + Saturday). Midnight-crossing windows belong to the day they start.
-- **DNS cache** in the proxy: 24 answers, TTLs counted down, only plain good answers, flushed when the DNS servers change. The System page shows the hit rate.
+- **DNS cache** in the proxy: 16 answers, TTLs counted down, only plain good answers, flushed when the DNS servers change. The System page shows the hit rate.
 - **Restart log**: the last 10 restarts with reason and time, in the storage partition (it uses the last two spare sectors).
 - **Browser flasher**: CI publishes a GitHub Pages page with an ESP Web Tools button that installs or updates the firmware without touching settings (enable Settings > Pages > Source: GitHub Actions once).
 - **Wi-Fi channel check** (System page, advice only): scans on demand, scores channels 1-13 (a network also disturbs the 4 channels either side, strong ones count far more), leaves out your own router and AP, and says whether a clearly quieter one of 1 / 6 / 11 exists. It never changes the channel: a repeater has one radio, so its channel is its router's, and you change that on the router. A scan stalls clients for 2-3 seconds, so it only runs when you press the button. Power-save was already off and both radios already use 20 MHz.
@@ -40,6 +40,7 @@ Versions follow `FW_VERSION` in `include/config.h`. All releases are betas.
 - Telegram checks the server certificate (`TELEGRAM_VERIFY_TLS` in `config.h`) and long-polls instead of polling every 3 s.
 - Packet counting checks the last device's slot first.
 - A DNS query larger than 512 bytes (EDNS0, common on phones) was drained and ignored, which left the client waiting. It is forwarded now.
+- **The firmware links again.** The static data had outgrown the ESP32's DRAM segment by 4,280 bytes, so CI could not build the image. The DNS cache (16 answers), the IP-to-app cache (128 sets) and the per-client top-sites table (8 rows) were trimmed to fit with headroom; the features behave the same.
 
 ## 0.4.0-beta
 

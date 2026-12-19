@@ -97,7 +97,7 @@ int dnsMonitor_snapshot(DnsLogEntry *out, int maxCount) {
 
 // ---- most used domains ----------------------------------------------------------------------
 #define TOP_CLIENTS 16
-#define TOP_PER_CLIENT 12
+#define TOP_PER_CLIENT 8
 struct TopRow { uint32_t ip; TopDomain d[TOP_PER_CLIENT]; };
 static TopRow topRows[TOP_CLIENTS];
 static int    topDay = -1;

@@ -404,11 +404,11 @@ uint8_t apps_classifyDomain(const char *domain) {
 }
 
 // ---------------------------------------------------------------------------
-// IP -> app memory: 256 sets x 2 ways, direct hashed, no allocation.
+// IP -> app memory: 128 sets x 2 ways, direct hashed, no allocation.
 // ---------------------------------------------------------------------------
 
 struct CacheEntry { uint32_t ip; uint16_t minute; uint8_t app; uint8_t used; };
-#define CACHE_SETS 256
+#define CACHE_SETS 128
 static CacheEntry cache[CACHE_SETS][2];
 #ifdef ARDUINO
 static portMUX_TYPE cacheMux = portMUX_INITIALIZER_UNLOCKED;
@@ -419,7 +419,7 @@ static portMUX_TYPE cacheMux = portMUX_INITIALIZER_UNLOCKED;
 #define CACHE_UNLOCK()
 #endif
 
-static inline uint32_t setOf(uint32_t ip) { return (ip * 2654435761u) >> 24; }
+static inline uint32_t setOf(uint32_t ip) { return (ip * 2654435761u) >> 25; }   // 128 sets
 #define CACHE_MAX_AGE_MIN 360    // 6 hours
 
 void apps_cacheClear() {
