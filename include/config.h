@@ -55,11 +55,6 @@
 #define MAX_USER_ALLOWS          100
 #define HOSTS_FILE_MAX           12288       // bytes
 
-// ---------------- Updates over WiFi ----------------
-// After a firmware update the new version must stay up this long to count as
-// healthy. If it reboots 3 times before that, the previous version is restored.
-#define OTA_HEALTHY_MS           60000UL
-
 // ---------------- Time / daily reset ----------------
 // POSIX TZ string. Egypt: UTC+2, DST from the last Friday of April to the
 // last Thursday of October. Change this for another country.
