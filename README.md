@@ -121,6 +121,13 @@ Write the single file at offset `0x0`, from Chrome with [ESP Web Tools](https://
 esptool.py --chip esp32 --port /dev/ttyUSB0 write_flash 0x0 esp32-wifi-repeater.bin
 ```
 
+From an Android phone, [ESP USB Bridge](https://github.com/CodeVortax/esp-usb-bridge) shares the board's USB port with Termux and gives you an `espb` command:
+
+```bash
+espb start
+espb flash esp32-wifi-repeater.bin
+```
+
 More ways, including from a phone, in the [Flashing guide](docs/guides/flashing.md).
 
 ### 3. First run

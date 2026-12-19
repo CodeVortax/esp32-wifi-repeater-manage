@@ -111,6 +111,13 @@ pip install -U platformio
 esptool.py --chip esp32 --port /dev/ttyUSB0 write_flash 0x0 esp32-wifi-repeater.bin
 ```
 
+من موبايل أندرويد، [ESP USB Bridge](https://github.com/CodeVortax/esp-usb-bridge) بيشارك منفذ USB مع Termux ويديك أمر `espb`:
+
+```bash
+espb start
+espb flash esp32-wifi-repeater.bin
+```
+
 طرق تانية، منها من الموبايل، في [دليل الفلاش](docs/guides/flashing.md).
 
 ### 3. أول تشغيل
