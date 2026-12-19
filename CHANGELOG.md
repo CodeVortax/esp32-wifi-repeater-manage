@@ -28,6 +28,12 @@ Versions follow `FW_VERSION` in `include/config.h`. All releases are betas.
 - `http://repeater.local` (mDNS).
 - Rolling `latest` pre-release from master in CI.
 
+- **Per-app rules**: from a device's Details, block an app or give it its own daily MB limit (up to 4 limits). Enforced in the packet hook; blocks always apply, limits are skipped for trusted devices.
+- **Device groups**: save up to 8 groups with a daily limit and speed caps, assign devices, and edit a group to re-apply it to every member.
+- **Pause internet** per device for a number of minutes (RAM only, a reboot clears it), **RSSI history** with a sparkline on the Users page, and a **local NTP server** so clients keep the right clock even while internet is off.
+- **Time zone in Settings** (POSIX TZ), applied at once instead of being a compile-time constant.
+- **Fuller backups**: the settings file and encrypted backup also carry time zone, alert mask, DNS provider, schedules, custom app rules, per-app rules and groups.
+
 ### Performance
 - **Settings live in RAM after boot.** The WiFi names and passwords, dashboard password, Telegram values and transmit power are read from NVS once, so the 2-second dashboard push no longer touches flash.
 - **The DNS proxy keeps one upstream socket** instead of opening and closing a UDP socket for every lookup, and drops late answers before sending a new query.

@@ -34,6 +34,13 @@ It may reconnect, but it stays blocked and gets no traffic. A limit of `0` means
 | **Whitelist** | Lifts the block and exempts the device |
 | **Midnight** | Resets today's counters and lifts every block |
 
+## Per-app rules, pause and groups
+
+- **Per-app blocks and limits** are checked in the same packet hook, after the device is identified and its app is known from the DNS answer. A block always applies; a per-app daily limit is skipped for trusted devices. Limits are kept per MAC in their own NVS blob and copied into the device slot, so the hook needs no extra lookup.
+- **Pause** is a temporary block ("pause internet for 30 minutes"). It lives in RAM only: a reboot clears it. It applies to trusted devices too, because it is an explicit action.
+- **Groups** are profiles, not live inheritance: saving a group copies its daily limit and speed caps to every member, and a device keeps those values afterwards. Membership is stored by MAC.
+- **RSSI history**: the policy loop samples each device's signal once a minute into a 24-entry ring, shown as a small chart on the Users page.
+
 ## The device table
 
 `MAX_TRACKED_DEVICES` (16 by default, `include/config.h`) slots. When it is full, the least recently seen slot is recycled, preferring devices without a whitelist or block. Everything is kept in flash and restored at boot.

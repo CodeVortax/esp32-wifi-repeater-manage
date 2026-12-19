@@ -285,8 +285,12 @@ static String buildStatusJson() {
             o["pauseMin"]     = devs[i].pauseUntilMs && (int32_t)(nowMs - devs[i].pauseUntilMs) < 0
                                 ? (devs[i].pauseUntilMs - nowMs + 59999) / 60000 : 0;
             o["group"]        = groups_ofMac(devs[i].macStr);
-            JsonArray rh = o["rssiHist"].to<JsonArray>();
-            for (int k = 0; k < RSSI_HIST; k++) rh.add(devs[i].rssiHist[(devs[i].rssiHead + k) % RSSI_HIST]);
+            bool haveHist = false;
+            for (int k = 0; k < RSSI_HIST; k++) if (devs[i].rssiHist[k]) { haveHist = true; break; }
+            if (haveHist) {
+                JsonArray rh = o["rssiHist"].to<JsonArray>();
+                for (int k = 0; k < RSSI_HIST; k++) rh.add(devs[i].rssiHist[(devs[i].rssiHead + k) % RSSI_HIST]);
+            }
             o["ads"]          = adblock_blockedFor(devs[i].ip);
             JsonArray cats = o["cats"].to<JsonArray>();
             for (int c = 0; c < CAT_COUNT; c++) cats.add(devs[i].catToday[c] >> 10);                   // KB per category

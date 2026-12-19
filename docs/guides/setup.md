@@ -23,7 +23,7 @@ Only that chat ID is obeyed.
 
 ## Time zone
 
-The daily reset happens at local midnight. Change `TZ_INFO` in `include/config.h` for another country and rebuild. Examples: `UTC0`, `CET-1CEST,M3.5.0,M10.5.0/3`, `EST5EDT,M3.2.0,M11.1.0`.
+The daily reset happens at local midnight, and the schedules and hourly chart use the same clock. Set the POSIX time zone in **Settings > Time zone** (no reboot needed). Examples: `UTC0`, `CET-1CEST,M3.5.0,M10.5.0/3`, `EST5EDT,M3.2.0,M11.1.0`, `EET-2EEST,M4.5.5/0,M10.5.4/24` (Egypt). The default is `TZ_INFO` in `include/config.h`.
 
 ## If you are locked out
 

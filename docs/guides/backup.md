@@ -4,11 +4,11 @@ Three ways to keep your setup safe (System page):
 
 | Card | What it holds | Password |
 |---|---|---|
-| **Settings file** | Names, limits, speeds, whitelist | none (plain JSON) |
+| **Settings file** | Devices (names, limits, speeds, whitelist), speed config, time zone, alert mask, DNS provider, internet-off schedules, custom app rules, per-app blocks/limits and groups | none (plain JSON) |
 | **Encrypted backup** | The same plus the monthly plan and its 12 past months | you type one each time |
 | **Telegram backup** | The encrypted backup, sent to your chat | saved on the board |
 
-The 5-minute usage history, passwords and the Telegram token are never in a backup.
+The 5-minute usage history, the hosts file, passwords and the Telegram token are never in a backup.
 
 ## The `.vortaxbak` file
 
@@ -31,4 +31,4 @@ Choose when it is sent (when a month closes, every day, every week), type the ba
 
 ## Restoring
 
-Encrypted backup card: choose the file, type the password, **Restore from backup**. Devices are matched by MAC address. The monthly plan comes back only when the file was made by the same firmware layout.
+Encrypted backup card: choose the file, type the password, **Restore from backup**. Devices are matched by MAC address. Groups are rebuilt and their members reassigned, and per-app rules are cleared before the file's rules are applied. The monthly plan comes back only when the file was made by the same firmware layout.

@@ -222,28 +222,28 @@ static const int RULE_COUNT = (int)(sizeof(RULES) / sizeof(RULES[0]));
 // Telegram's published ranges (core.telegram.org/resources/cidr.txt). The first octet
 // group is stored in the byte order an IPv4 header is loaded in (little-endian CPU).
 struct Cidr { uint32_t net; uint32_t mask; uint8_t app; };
-#define OCT(a, b, c, d) ((uint32_t)(a) | ((uint32_t)(b) << 8) | ((uint32_t)(c) << 16) | ((uint32_t)(d) << 24))
+#define IP4(a, b, c, d) ((uint32_t)(a) | ((uint32_t)(b) << 8) | ((uint32_t)(c) << 16) | ((uint32_t)(d) << 24))
 #define MASK(bits)      (__builtin_bswap32(0xFFFFFFFFu << (32 - (bits))))
 static const Cidr CIDRS[] = {
-    { OCT(149, 154, 160, 0), MASK(20), APP_TELEGRAM },
-    { OCT(91, 108, 4, 0),    MASK(22), APP_TELEGRAM },
-    { OCT(91, 108, 8, 0),    MASK(22), APP_TELEGRAM },
-    { OCT(91, 108, 12, 0),   MASK(22), APP_TELEGRAM },
-    { OCT(91, 108, 16, 0),   MASK(22), APP_TELEGRAM },
-    { OCT(91, 108, 20, 0),   MASK(22), APP_TELEGRAM },
-    { OCT(91, 108, 56, 0),   MASK(22), APP_TELEGRAM },
-    { OCT(185, 76, 151, 0),  MASK(24), APP_TELEGRAM },
+    { IP4(149, 154, 160, 0), MASK(20), APP_TELEGRAM },
+    { IP4(91, 108, 4, 0),    MASK(22), APP_TELEGRAM },
+    { IP4(91, 108, 8, 0),    MASK(22), APP_TELEGRAM },
+    { IP4(91, 108, 12, 0),   MASK(22), APP_TELEGRAM },
+    { IP4(91, 108, 16, 0),   MASK(22), APP_TELEGRAM },
+    { IP4(91, 108, 20, 0),   MASK(22), APP_TELEGRAM },
+    { IP4(91, 108, 56, 0),   MASK(22), APP_TELEGRAM },
+    { IP4(185, 76, 151, 0),  MASK(24), APP_TELEGRAM },
 };
 // Addresses that thousands of unrelated sites share (Cloudflare, Fastly). A name that points
 // there tells us nothing about the next connection to that address, so they are never remembered;
 // that traffic is counted as "Other" instead of being credited to whichever app asked last.
 static const Cidr SHARED[] = {
-    { OCT(173, 245, 48, 0), MASK(20), 0 }, { OCT(103, 21, 244, 0), MASK(22), 0 }, { OCT(103, 22, 200, 0), MASK(22), 0 },
-    { OCT(103, 31, 4, 0),   MASK(22), 0 }, { OCT(141, 101, 64, 0), MASK(18), 0 }, { OCT(108, 162, 192, 0), MASK(18), 0 },
-    { OCT(190, 93, 240, 0), MASK(20), 0 }, { OCT(188, 114, 96, 0), MASK(20), 0 }, { OCT(197, 234, 240, 0), MASK(22), 0 },
-    { OCT(198, 41, 128, 0), MASK(17), 0 }, { OCT(162, 158, 0, 0),  MASK(15), 0 }, { OCT(104, 16, 0, 0),    MASK(13), 0 },
-    { OCT(104, 24, 0, 0),   MASK(14), 0 }, { OCT(172, 64, 0, 0),   MASK(13), 0 }, { OCT(131, 0, 72, 0),    MASK(22), 0 },
-    { OCT(151, 101, 0, 0),  MASK(16), 0 }, { OCT(199, 232, 0, 0),  MASK(16), 0 },
+    { IP4(173, 245, 48, 0), MASK(20), 0 }, { IP4(103, 21, 244, 0), MASK(22), 0 }, { IP4(103, 22, 200, 0), MASK(22), 0 },
+    { IP4(103, 31, 4, 0),   MASK(22), 0 }, { IP4(141, 101, 64, 0), MASK(18), 0 }, { IP4(108, 162, 192, 0), MASK(18), 0 },
+    { IP4(190, 93, 240, 0), MASK(20), 0 }, { IP4(188, 114, 96, 0), MASK(20), 0 }, { IP4(197, 234, 240, 0), MASK(22), 0 },
+    { IP4(198, 41, 128, 0), MASK(17), 0 }, { IP4(162, 158, 0, 0),  MASK(15), 0 }, { IP4(104, 16, 0, 0),    MASK(13), 0 },
+    { IP4(104, 24, 0, 0),   MASK(14), 0 }, { IP4(172, 64, 0, 0),   MASK(13), 0 }, { IP4(131, 0, 72, 0),    MASK(22), 0 },
+    { IP4(151, 101, 0, 0),  MASK(16), 0 }, { IP4(199, 232, 0, 0),  MASK(16), 0 },
 };
 static bool isSharedAddress(uint32_t ip) {
     for (size_t i = 0; i < sizeof(SHARED) / sizeof(SHARED[0]); i++)

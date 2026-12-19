@@ -6,7 +6,9 @@
 |---|---|
 | `main.cpp` | Start-up order, the loop, the BOOT-button recovery |
 | `wifi_repeater.*` | Soft-AP and station, NAT, offering the ESP32 as DNS |
-| `quota_manager.*` | The device table, per-device counting, quota, block, whitelist, flash |
+| `quota_manager.*` | The device table, per-device counting, quota, block, whitelist, per-app rules, pause, RSSI history, flash |
+| `groups.*` | Device groups (profiles) and their membership |
+| `ntp_server.*` | A small SNTP server on UDP 123 for the devices behind the repeater |
 | `dns_monitor.*` | A DNS proxy on UDP 53 and the domain log |
 | `web_server.*` | REST API, WebSocket, login, serving the dashboard |
 | `telegram_bot.*` | The Telegram bot |
@@ -23,11 +25,13 @@
 ## Start-up order
 
 ```
-settings_init()      defaults are written to flash on the very first boot only
+settings_init()      defaults are written to flash on the very first boot only; values cached in RAM
 wifiRepeater_init()  AP up, station connecting in the background
-configTzTime()       time zone + NTP
+configTzTime()       time zone (a setting) + NTP
 quota_init()         restore devices from flash, hook the AP network interface
+groups_init()        restore device groups
 dnsMonitor_init()    task
+ntpServer_init()     SNTP task for clients
 webServer_init()     async server, login
 telegramBot_init()   task, only when a real token and chat ID are saved
 ```
@@ -42,6 +46,7 @@ telegramBot_init()   task, only when a real token and chat ID are saved
 | `loop()` task | Midnight reset, deauth, flash writes, WebSocket push, recovery button | Device table |
 | `async_tcp` | HTTP handlers | Reads snapshots; never blocks |
 | `dns` task | Proxy and domain log | Log ring (spinlock) |
+| `ntp` task | Answers SNTP requests with the local clock | none |
 | `telegram` task | TLS polling and commands | Snapshots |
 | `ping` task | Resolves the name, starts the ping | Ping state (spinlock) |
 
@@ -57,6 +62,8 @@ Rules the code follows: **no allocation and no `Serial` inside a spinlock**, **n
 | NVS namespace `dnsup`, `radio` | DNS provider, transmit power | When you change them |
 | `storage` partition, ring `hrs` | Usage by hour, hours each app was used | Every 10 minutes if changed, and before a restart |
 | NVS namespace `apprules` | Your custom domain rules | When you add or remove one |
+| NVS namespace `appctl` | Per-app block masks and daily limits | When you change one |
+| NVS namespace `groups` | Device groups and membership | When you edit a group or assign a device |
 
 ## Partitions
 

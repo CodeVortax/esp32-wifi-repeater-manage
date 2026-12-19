@@ -8,7 +8,7 @@ Form-encoded bodies, as `application/x-www-form-urlencoded`. A MAC may use `:` o
 |---|---|---|
 | `POST /api/login` | `user`, `pass` | 200 and cookie / 401 / 429 |
 | `POST /api/logout` | | 200 |
-| `GET /api/status` | | `{sys, speed, devices[], dns[]}` |
+| `GET /api/status` | | `{sys, speed, devices[], dns[], groups[]}` |
 | `GET /api/catalog` | | `{cats[], apps[[name, cat]]}` (ids are positions) |
 | `GET /api/apps` | | KB today: `{total:[[app,kb]], devices:{mac:[[app,kb]]}}` |
 | `POST /api/rename` | `mac`, `name` (max 32 bytes, empty = "User N") | 200 / 400 |
@@ -39,21 +39,29 @@ Form-encoded bodies, as `application/x-www-form-urlencoded`. A MAC may use `:` o
 | `GET /api/restarts` | | `{boots, list:[{at, code, reason}]}` newest first |
 | `GET /api/channels` | | Last channel scan: `{state, current, channels:[{ch,score,aps}], best, bestClear, move, networks, ageS}` |
 | `POST /api/channels/scan` | | Start one scan (ignored while one runs or within 60 s of the last) |
-| `POST /api/backup/export` | `password` (8-64 chars) | The encrypted `.vortaxbak` (base64 text): settings, monthly plan and digests. AES-256-GCM, key = PBKDF2-HMAC-SHA256 |
+| `POST /api/backup/export` | `password` (8-64 chars) | The encrypted `.vortaxbak` (base64 text): settings, per-app rules, groups, schedules, DNS provider, time zone, alert mask, monthly plan and digests. AES-256-GCM, key = PBKDF2-HMAC-SHA256 |
 | `POST /api/backup/restore` | `password`, `data` = the file text | 200 `{ok, devices, plan}` / 403 wrong password or changed file / 400 |
 | `GET /api/tgbackup` | | `{mode, passwordSet, lastSent, lastAttempt, note, queued}` |
 | `POST /api/tgbackup` | `mode` 0 off, 1 when a month closes, 2 daily, 3 weekly; `password` (blank keeps the saved one) | 200 / 400 |
 | `POST /api/tgbackup/send` | | Queue a backup now |
-| `GET /api/export` | | Download names, limits, speeds, whitelist as JSON (no passwords, no bot token) |
+| `GET /api/export` | | Download devices, speed config, time zone, alerts, DNS, schedules, custom rules, per-app rules and groups as JSON (no passwords, no bot token) |
 | `POST /api/import` | `data` = the exported JSON | 200 `{ok}` / 400 |
 | `POST /api/radio` | `level` (0 = max power .. 3) | 200 / 400 |
 | `POST /api/block` | `mac` | 200 / 404 |
 | `POST /api/unblock` | `mac` | 200 / 404 |
 | `POST /api/whitelist` | `mac`, `enabled` (`1` or `0`) | 200 / 404 |
 | `POST /api/setLimit` | `mac`, `mb` (0-10000000, `0` = unlimited) | 200 / 400 / 404 |
+| `POST /api/pause` | `mac`, `minutes` (0-1440, `0` = resume) | 200 / 400 / 404 |
+| `GET /api/apprules?mac=` | | `{block:[appId], limits:[{app,mb}]}` / 404 |
+| `POST /api/appblock` | `mac`, `app`, `on` (`1`/`0`) | 200 / 400 / 404 |
+| `POST /api/applimit` | `mac`, `app`, `mb` (0-10000000, `0` = remove) | 200 / 400 / 404 |
+| `POST /api/timezone` | `tz` (POSIX, e.g. `UTC0` or `EET-2EEST,M4.5.5/0,M10.5.4/24`) | 200 / 400 |
+| `POST /api/groups/save` | `id` (0-7), `name` (1-23 chars), `limitMB`, `down`, `up` (kbit/s) | 200 / 400 |
+| `POST /api/groups/assign` | `mac`, `group` (0-7 or `-1`/none) | 200 / 404 |
+| `POST /api/groups/remove` | `id` | 200 / 404 |
 | `POST /api/ping` | `host` (hostname or IP) | 202 and the state; 409 if busy or invalid |
 | `GET /api/ping` | | `{"state":"idle\|running\|done\|error", ...}` |
-| `GET /api/settings` | | current SSIDs and flags (never passwords) |
+| `GET /api/settings` | | current SSIDs, time zone and flags (never passwords) |
 | `POST /api/settings` | any of `sta_ssid`, `sta_password`, `ap_ssid`, `ap_password`, `admin_password`, `tg_token`, `tg_chat_id` | 200 `saved, rebooting...` / `no changes`; 400 with the reason |
 | `WS /ws` | | pushes the `/api/status` JSON every 2 s |
 
@@ -67,7 +75,8 @@ curl -b jar -H 'X-Requested-With: curl' \
 
 ## Status fields
 
-`sys`: `version`, `uptime` (s), `heap`, `upstream`, `staSsid`, `apSsid`, `staIp`, `apIp`, `rssi`, `channel`, `counting` (are the counting hooks installed), `defaultPassword`, `telegram`, `time`.
+`sys`: `version`, `uptime` (s), `heap`, `upstream`, `staSsid`, `apSsid`, `staIp`, `apIp`, `rssi`, `channel`, `counting` (are the counting hooks installed), `defaultPassword`, `telegram`, `time`, `tz`, `resetReason`.
 `speed`: `globalDown`, `globalUp`, `defaultDown`, `defaultUp` (kbit/s, 0 = unlimited).
-`devices[]`: `mac`, `name`, `userNo`, `ip`, `bytesToday`, `bytesAllTime`, `limitMB`, `down`, `up` (-1 = default), `blocked`, `whitelisted`, `online`, `cats[]` (KB per category today).
+`devices[]`: `mac`, `name`, `userNo`, `ip`, `bytesToday`, `bytesAllTime`, `limitMB`, `down`, `up` (-1 = default), `blocked`, `whitelisted`, `online`, `rssi`, `pauseMin`, `group`, `rssiHist[]` (oldest first), `cats[]` (KB per category today).
+`groups[]`: `id`, `name`, `limitMB`, `down`, `up`, `members`.
 `dns[]`: `ip`, `who`, `domain`, `app`, `ageSec`, newest first.

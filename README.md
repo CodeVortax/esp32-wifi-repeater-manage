@@ -62,12 +62,14 @@ Everything runs on the chip. There is no cloud, no account and no app to install
 - **Named users** ("User 1, 2 ..." and your own names) with usage per category and per app (YouTube, TikTok, Facebook, WhatsApp, Telegram, Google, Snapchat ...). Teach it new domains from the dashboard.
 - **Ad / tracker / site blocking** (built-in 18 KB list + your own hosts file), a choice of filtering DNS (Cloudflare Family, AdGuard ...), an **Internet off** switch, usage by hour, when each app was used, top sites per user, memory and flash figures.
 - **Speed limits** for the whole network, a default per user, and per user.
+- **Per-app rules** from a device's Details: block an app or give it its own daily MB limit. **Device groups** apply one limit and speed caps to many devices at once, and any device can be **paused** for a number of minutes.
 - **One firmware slot + a storage partition**: updates are one file flashed at `0x20000`; settings and usage counters are never touched. The dashboard is inside the firmware. See [Flashing](docs/guides/flashing.md).
 - **Rules and alerts**: monthly cap enforcement, internet-off hours per device (separate weekends), Telegram alerts, a DNS cache and a restart log. See [Rules and alerts](docs/guides/rules.md). **Browser flasher** for one-tap updates.
 - **Monthly plan** with a cap, cycle day and 12 months of per-user digests, and **usage between any two times** (5-minute steps, about 7 days, chart + CSV).
-- **Backups**: a plain settings file, an **encrypted `.vortaxbak`** (AES-256-GCM) with the monthly plan, and an automatic **Telegram backup**. See [Backups](docs/guides/backup.md). Also `http://repeater.local` instead of an IP.
+- **Backups**: a plain settings file and an **encrypted `.vortaxbak`** (AES-256-GCM), both covering devices, per-app rules, groups, schedules, DNS, time zone and alerts (the encrypted one also the monthly plan), plus an automatic **Telegram backup**. See [Backups](docs/guides/backup.md). Also `http://repeater.local` instead of an IP.
 - **Domain log** of the latest lookups, per client.
-- **Ping** from the repeater, without freezing anything.
+- **Ping** from the repeater, without freezing anything, and **signal history** (RSSI sparkline) per device.
+- **Time zone in Settings** (POSIX), applied without a reboot, and a **local NTP server** that gives clients the right clock even while internet is off.
 - **Telegram bot** for status, block, unblock, whitelist, quota and ping.
 
 ### Safety

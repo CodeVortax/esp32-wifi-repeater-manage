@@ -500,7 +500,7 @@ static void saveCfg() {
         memcpy(buf + sizeof(h), recs, n * sizeof(CfgRec));
         bool saved = persist(STORE_CFG, "cfg3", buf, bytes);
         free(buf);
-        if (!saved) { saveFailures++; portENTER_CRITICAL(&mux); cfgDirty = true; portEXIT_CRITICAL(&mux); }
+        if (!saved) { saveFailures = saveFailures + 1; portENTER_CRITICAL(&mux); cfgDirty = true; portEXIT_CRITICAL(&mux); }
     } else {
         portENTER_CRITICAL(&mux); cfgDirty = true; portEXIT_CRITICAL(&mux);      // try again later
     }
@@ -537,7 +537,7 @@ static void saveUse(int32_t dayKey) {
         memcpy(buf + sizeof(h), recs, n * sizeof(UseRec));
         bool saved = persist(STORE_USE, "use3", buf, bytes);
         free(buf);
-        if (!saved) { saveFailures++; portENTER_CRITICAL(&mux); useDirty = true; portEXIT_CRITICAL(&mux); }
+        if (!saved) { saveFailures = saveFailures + 1; portENTER_CRITICAL(&mux); useDirty = true; portEXIT_CRITICAL(&mux); }
     } else {
         portENTER_CRITICAL(&mux); useDirty = true; portEXIT_CRITICAL(&mux);
     }
@@ -581,7 +581,7 @@ static void saveHours(int32_t dayKey) {
         memcpy(buf + sizeof(h), recs, n * sizeof(HrRec));
         bool saved = persist(STORE_HRS, "hr3", buf, bytes);
         free(buf);
-        if (!saved) { saveFailures++; hourDirty = true; }
+        if (!saved) { saveFailures = saveFailures + 1; hourDirty = true; }
     } else {
         hourDirty = true;
     }
