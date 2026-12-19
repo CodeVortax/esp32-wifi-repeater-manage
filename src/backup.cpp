@@ -1,11 +1,28 @@
 #include "backup.h"
 #include "backup_crypto.h"
 #include "quota_manager.h"
+#include "groups.h"
 #include "history.h"
+#include "schedule.h"
+#include "notify.h"
+#include "dns_monitor.h"
+#include "settings.h"
+#include "apps.h"
 #include "config.h"
 #include <ArduinoJson.h>
 #include <esp_heap_caps.h>
 #include <new>
+#include <time.h>
+
+static void macToText(const uint8_t *m, char *out) {
+    snprintf(out, 18, "%02X:%02X:%02X:%02X:%02X:%02X", m[0], m[1], m[2], m[3], m[4], m[5]);
+}
+static bool macFromText(const char *s, uint8_t *out) {
+    unsigned v[6];
+    if (!s || sscanf(s, "%x:%x:%x:%x:%x:%x", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) != 6) return false;
+    for (int i = 0; i < 6; i++) { if (v[i] > 255) return false; out[i] = (uint8_t)v[i]; }
+    return true;
+}
 
 String backup_settingsJson() {
     DeviceUsage *devs = (DeviceUsage *)calloc(MAX_TRACKED_DEVICES, sizeof(DeviceUsage));
@@ -23,12 +40,75 @@ String backup_settingsJson() {
         o["down"] = devs[i].downKbps;  o["up"] = devs[i].upKbps;
         o["whitelisted"] = devs[i].whitelisted;
     }
-    free(devs);
     SpeedConfig sp = quota_getSpeedConfig();
     JsonObject s = doc["speed"].to<JsonObject>();
     s["globalDown"] = sp.globalDownKbps;  s["globalUp"] = sp.globalUpKbps;
     s["defaultDown"] = sp.defaultDownKbps; s["defaultUp"] = sp.defaultUpKbps;
     doc["notify"] = quota_noticeEnabled();
+    doc["tz"]     = settings_getTimeZone();
+    doc["alerts"] = alerts_mask();
+
+    {
+        IPAddress a, b;
+        dnsMonitor_custom(a, b);
+        JsonObject d = doc["dns"].to<JsonObject>();
+        d["preset"] = dnsMonitor_preset();
+        d["a"] = a.toString();
+        d["b"] = b.toString();
+    }
+    {
+        JsonArray arr = doc["schedules"].to<JsonArray>();
+        Sched list[24];
+        int sn = schedule_export(list, 24);
+        doc["weekend"] = schedule_weekendMask();
+        for (int i = 0; i < sn; i++) {
+            JsonObject o = arr.add<JsonObject>();
+            char mac[18]; macToText(list[i].mac, mac);
+            o["mac"] = mac;
+            o["wdS"] = list[i].wd.start; o["wdE"] = list[i].wd.end;
+            o["weS"] = list[i].we.start; o["weE"] = list[i].we.end;
+        }
+    }
+    {
+        JsonArray arr = doc["customRules"].to<JsonArray>();
+        AppRule list[MAX_CUSTOM_RULES];
+        int an = apps_customList(list, MAX_CUSTOM_RULES);
+        for (int i = 0; i < an; i++) {
+            JsonObject o = arr.add<JsonObject>();
+            o["suffix"] = list[i].suffix;
+            o["app"]    = list[i].app;
+        }
+    }
+    {
+        JsonArray arr = doc["deviceApps"].to<JsonArray>();
+        for (int i = 0; i < n; i++) {
+            AppRuleView v;
+            if (!quota_getAppRules(devs[i].macStr, v) || (!v.blockMask && !v.n)) continue;
+            JsonObject o = arr.add<JsonObject>();
+            o["mac"] = devs[i].macStr;
+            JsonArray block = o["block"].to<JsonArray>();
+            for (int a = 0; a < APP_COUNT; a++) if (v.blockMask & (1ULL << a)) block.add(a);
+            JsonArray limits = o["limits"].to<JsonArray>();
+            for (int k = 0; k < v.n; k++) {
+                JsonObject l = limits.add<JsonObject>();
+                l["app"] = v.app[k]; l["mb"] = v.mb[k];
+            }
+        }
+    }
+    {
+        JsonArray arr = doc["groups"].to<JsonArray>();
+        GroupView gv[GROUPS_MAX];
+        int gn = groups_snapshot(gv, GROUPS_MAX);
+        for (int i = 0; i < gn; i++) {
+            JsonObject o = arr.add<JsonObject>();
+            o["id"] = gv[i].id; o["name"] = gv[i].name; o["limitMB"] = gv[i].limitMB;
+            o["down"] = gv[i].downKbps; o["up"] = gv[i].upKbps;
+            JsonArray mem = o["members"].to<JsonArray>();
+            for (int k = 0; k < n; k++) if (groups_ofMac(devs[k].macStr) == gv[i].id) mem.add(devs[k].macStr);
+        }
+    }
+    free(devs);
+
     String out;
     serializeJsonPretty(doc, out);
     return out;
@@ -58,6 +138,79 @@ int backup_applySettings(const String &data) {
         quota_setSpeedConfig(c);
     }
     if (!doc["notify"].isNull()) quota_setNoticeEnabled(doc["notify"] | true);
+
+    String tz = (const char *)(doc["tz"] | "");
+    if (tz.length() && settings_setTimeZone(tz)) configTzTime(tz.c_str(), NTP_SERVER);
+    if (!doc["alerts"].isNull()) alerts_set((uint8_t)(doc["alerts"] | 0));
+
+    JsonObject dns = doc["dns"];
+    if (!dns.isNull()) {
+        String err;
+        dnsMonitor_setUpstream((uint8_t)(dns["preset"] | 0), (const char *)(dns["a"] | ""), (const char *)(dns["b"] | ""), err);
+    }
+
+    if (doc["schedules"].is<JsonArray>()) {
+        Sched list[24];
+        int sn = 0;
+        uint8_t mac[6];
+        for (JsonObject o : doc["schedules"].as<JsonArray>()) {
+            if (sn >= 24) break;
+            if (!macFromText((const char *)(o["mac"] | ""), mac)) continue;
+            memcpy(list[sn].mac, mac, 6);
+            list[sn].wd.start = (uint16_t)(o["wdS"] | 0); list[sn].wd.end = (uint16_t)(o["wdE"] | 0);
+            list[sn].we.start = (uint16_t)(o["weS"] | 0); list[sn].we.end = (uint16_t)(o["weE"] | 0);
+            sn++;
+        }
+        schedule_import(list, sn, (uint8_t)(doc["weekend"] | WEEKEND_DEFAULT));
+    }
+
+    if (doc["customRules"].is<JsonArray>()) {
+        AppRule list[MAX_CUSTOM_RULES];
+        int an = 0;
+        for (JsonObject o : doc["customRules"].as<JsonArray>()) {
+            if (an >= MAX_CUSTOM_RULES) break;
+            strlcpy(list[an].suffix, (const char *)(o["suffix"] | ""), sizeof(list[an].suffix));
+            list[an].app = (uint8_t)(o["app"] | 0);
+            an++;
+        }
+        apps_customReplace(list, an);
+    }
+
+    // Groups first detach everybody, so a group from the file cannot re-apply itself
+    // to a device that is no longer a member.
+    if (doc["groups"].is<JsonArray>()) {
+        DeviceUsage *all = (DeviceUsage *)calloc(MAX_TRACKED_DEVICES, sizeof(DeviceUsage));
+        if (all) {
+            int an = quota_snapshot(all, MAX_TRACKED_DEVICES);
+            for (int i = 0; i < an; i++) if (groups_ofMac(all[i].macStr) >= 0) groups_assign(all[i].macStr, -1);
+            free(all);
+        }
+        for (JsonObject o : doc["groups"].as<JsonArray>())
+            groups_save((int)(o["id"] | 0), (const char *)(o["name"] | ""),
+                        (uint32_t)(o["limitMB"] | 0), (uint32_t)(o["down"] | 0), (uint32_t)(o["up"] | 0));
+        for (JsonObject o : doc["groups"].as<JsonArray>()) {
+            int id = (int)(o["id"] | 0);
+            for (JsonVariant m : o["members"].as<JsonArray>()) groups_assign((const char *)(m | ""), id);
+        }
+    }
+
+    // Per-app rules: clear what is there, then apply the file (a missing device keeps none).
+    DeviceUsage *all = (DeviceUsage *)calloc(MAX_TRACKED_DEVICES, sizeof(DeviceUsage));
+    if (all) {
+        int an = quota_snapshot(all, MAX_TRACKED_DEVICES);
+        for (int i = 0; i < an; i++) quota_appRulesReset(all[i].macStr);
+        free(all);
+    }
+    if (doc["deviceApps"].is<JsonArray>()) {
+        for (JsonObject o : doc["deviceApps"].as<JsonArray>()) {
+            String mac = (const char *)(o["mac"] | "");
+            if (mac.length() == 0) continue;
+            for (JsonVariant a : o["block"].as<JsonArray>()) quota_appBlock(mac.c_str(), (uint8_t)(a | 0), true);
+            for (JsonObject l : o["limits"].as<JsonArray>())
+                quota_appLimit(mac.c_str(), (uint8_t)(l["app"] | 0), (uint32_t)(l["mb"] | 0));
+        }
+    }
+
     quota_saveNow();
     return n;
 }

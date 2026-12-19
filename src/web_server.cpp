@@ -1,6 +1,7 @@
 #include "web_server.h"
 #include "config.h"
 #include "quota_manager.h"
+#include "groups.h"
 #include "dns_monitor.h"
 #include "diagnostics.h"
 #include "settings.h"
@@ -233,6 +234,7 @@ static String buildStatusJson() {
     sys["lowMem"]          = sysinfo_lowMemory();
     sys["uiMissing"]       = uiMissing;
     sys["resetReason"]     = resetReasonText();
+    sys["tz"]              = settings_getTimeZone();
 
     AdblockInfo ab;
     adblock_info(ab);
@@ -249,6 +251,15 @@ static String buildStatusJson() {
     speed["globalUp"]    = sp.globalUpKbps;
     speed["defaultDown"] = sp.defaultDownKbps;
     speed["defaultUp"]   = sp.defaultUpKbps;
+
+    GroupView gv[GROUPS_MAX];
+    int gn = groups_snapshot(gv, GROUPS_MAX);
+    JsonArray gr = doc["groups"].to<JsonArray>();
+    for (int i = 0; i < gn; i++) {
+        JsonObject o = gr.add<JsonObject>();
+        o["id"] = gv[i].id; o["name"] = gv[i].name; o["limitMB"] = gv[i].limitMB;
+        o["down"] = gv[i].downKbps; o["up"] = gv[i].upKbps; o["members"] = gv[i].members;
+    }
 
     // Heap, not stack: this runs from both the async_tcp task and loop().
     DeviceUsage *devs = new (std::nothrow) DeviceUsage[MAX_TRACKED_DEVICES];
@@ -270,6 +281,12 @@ static String buildStatusJson() {
             o["whitelisted"]  = devs[i].whitelisted;
             o["online"]       = devs[i].online;
             o["rssi"]         = devs[i].rssi;
+            uint32_t nowMs = millis();
+            o["pauseMin"]     = devs[i].pauseUntilMs && (int32_t)(nowMs - devs[i].pauseUntilMs) < 0
+                                ? (devs[i].pauseUntilMs - nowMs + 59999) / 60000 : 0;
+            o["group"]        = groups_ofMac(devs[i].macStr);
+            JsonArray rh = o["rssiHist"].to<JsonArray>();
+            for (int k = 0; k < RSSI_HIST; k++) rh.add(devs[i].rssiHist[(devs[i].rssiHead + k) % RSSI_HIST]);
             o["ads"]          = adblock_blockedFor(devs[i].ip);
             JsonArray cats = o["cats"].to<JsonArray>();
             for (int c = 0; c < CAT_COUNT; c++) cats.add(devs[i].catToday[c] >> 10);                   // KB per category
@@ -539,6 +556,78 @@ void webServer_init() {
         textReply(req, quota_setLimit(param(req, "mac").c_str(), mb));
     });
 
+    server.on("/api/pause", HTTP_POST, [](AsyncWebServerRequest *req) {
+        if (!guard(req, true)) return;
+        uint32_t minutes;
+        if (!parseUInt(param(req, "minutes"), 1440, minutes)) { req->send(400, "text/plain", "minutes must be 0 - 1440"); return; }
+        textReply(req, quota_pause(param(req, "mac").c_str(), minutes));
+    });
+
+    // ---- per-app rules for one device ----
+    server.on("/api/apprules", HTTP_GET, [](AsyncWebServerRequest *req) {
+        if (!guard(req, false)) return;
+        String mac = req->hasParam("mac") ? req->getParam("mac")->value() : String();
+        AppRuleView v;
+        if (!quota_getAppRules(mac.c_str(), v)) { req->send(404, "text/plain", "device not found"); return; }
+        JsonDocument doc;
+        JsonArray block = doc["block"].to<JsonArray>();
+        for (int a = 0; a < APP_COUNT; a++) if (v.blockMask & (1ULL << a)) block.add(a);
+        JsonArray limits = doc["limits"].to<JsonArray>();
+        for (int k = 0; k < v.n; k++) {
+            JsonObject o = limits.add<JsonObject>();
+            o["app"] = v.app[k];
+            o["mb"]  = v.mb[k];
+        }
+        String out;
+        serializeJson(doc, out);
+        sendJson(req, 200, out);
+    });
+    server.on("/api/appblock", HTTP_POST, [](AsyncWebServerRequest *req) {
+        if (!guard(req, true)) return;
+        uint32_t app;
+        if (!parseUInt(param(req, "app"), APP_COUNT - 1, app)) { req->send(400, "text/plain", "bad app"); return; }
+        textReply(req, quota_appBlock(param(req, "mac").c_str(), (uint8_t)app, param(req, "on") == "1"));
+    });
+    server.on("/api/applimit", HTTP_POST, [](AsyncWebServerRequest *req) {
+        if (!guard(req, true)) return;
+        uint32_t app, mb;
+        if (!parseUInt(param(req, "app"), APP_COUNT - 1, app) || !parseUInt(param(req, "mb"), 10000000, mb)) {
+            req->send(400, "text/plain", "bad app or MB (0 - 10000000)"); return;
+        }
+        textReply(req, quota_appLimit(param(req, "mac").c_str(), (uint8_t)app, mb));
+    });
+
+    // ---- device groups (profiles) ----
+    server.on("/api/groups/save", HTTP_POST, [](AsyncWebServerRequest *req) {
+        if (!guard(req, true)) return;
+        uint32_t id, limit, down, up;
+        if (!parseUInt(param(req, "id"), GROUPS_MAX - 1, id) || !parseUInt(param(req, "limitMB"), 10000000, limit) ||
+            !parseUInt(param(req, "down"), MAX_SPEED_KBPS, down) || !parseUInt(param(req, "up"), MAX_SPEED_KBPS, up)) {
+            req->send(400, "text/plain", "bad group fields"); return;
+        }
+        if (!groups_save((int)id, param(req, "name").c_str(), limit, down, up)) {
+            req->send(400, "text/plain", "bad name (1-23 characters)"); return;
+        }
+        req->send(200, "text/plain", "ok");
+    });
+    server.on("/api/groups/assign", HTTP_POST, [](AsyncWebServerRequest *req) {
+        if (!guard(req, true)) return;
+        String g = param(req, "group");
+        int id = -1;
+        if (!(g == "" || g == "-1" || g == "none")) {
+            uint32_t v;
+            if (!parseUInt(g, GROUPS_MAX - 1, v)) { req->send(400, "text/plain", "bad group"); return; }
+            id = (int)v;
+        }
+        textReply(req, groups_assign(param(req, "mac").c_str(), id), "device or group not found");
+    });
+    server.on("/api/groups/remove", HTTP_POST, [](AsyncWebServerRequest *req) {
+        if (!guard(req, true)) return;
+        uint32_t id;
+        if (!parseUInt(param(req, "id"), GROUPS_MAX - 1, id)) { req->send(400, "text/plain", "bad id"); return; }
+        textReply(req, groups_remove((int)id), "group not found");
+    });
+
     server.on("/api/whitelist", HTTP_POST, [](AsyncWebServerRequest *req) {
         if (!guard(req, true)) return;
         textReply(req, quota_setWhitelist(param(req, "mac").c_str(), param(req, "enabled") == "1"));
@@ -650,9 +739,18 @@ void webServer_init() {
         doc["ap_ssid"]         = settings_getApSsid();
         doc["telegram"]        = settings_telegramConfigured();
         doc["defaultPassword"] = settings_isDefaultAdminPassword();
+        doc["tz"]              = settings_getTimeZone();
         String out;
         serializeJson(doc, out);
         sendJson(req, 200, out);
+    });
+
+    server.on("/api/timezone", HTTP_POST, [](AsyncWebServerRequest *req) {
+        if (!guard(req, true)) return;
+        String tz = param(req, "tz");
+        if (!settings_setTimeZone(tz)) { req->send(400, "text/plain", "Invalid time zone (POSIX TZ, e.g. EET-2EEST,M4.5.5/0,M10.5.4/24)"); return; }
+        configTzTime(tz.c_str(), NTP_SERVER);          // applies at once, no reboot
+        req->send(200, "text/plain", "ok");
     });
 
     server.on("/api/settings", HTTP_POST, [](AsyncWebServerRequest *req) {
@@ -887,7 +985,7 @@ void webServer_init() {
     server.on("/api/import", HTTP_POST, [](AsyncWebServerRequest *req) {
         if (!guard(req, true)) return;
         String data = param(req, "data");
-        if (data.length() == 0 || data.length() > 12000) { req->send(400, "text/plain", "bad file"); return; }
+        if (data.length() == 0 || data.length() > 20000) { req->send(400, "text/plain", "bad file"); return; }
         if (backup_applySettings(data) < 0) { req->send(400, "text/plain", "not a settings file from this project"); return; }
         sendJson(req, 200, "{\"ok\":true}");
     });

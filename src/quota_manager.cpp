@@ -89,6 +89,118 @@ static bool parseMac(const char *s, uint8_t *out) {
     return true;
 }
 
+// ---- per-app rules ----------------------------------------------------------
+// Kept in their own small NVS blob (written only when a rule changes) and copied
+// into each device slot, so the packet hook does no extra lookup.
+
+#define APP_STORE_MAGIC 0x52505041u    // "APPR"
+#define APP_STORE_NS    "appctl"
+#define APP_STORE_KEY   "rules"
+
+struct AppLimitRec { uint8_t app; uint8_t pad[3]; uint32_t mb; };
+struct AppRec {
+    uint8_t     mac[6];
+    uint8_t     used;
+    uint8_t     pad;
+    uint64_t    blockMask;
+    uint8_t     n;
+    uint8_t     pad2[3];
+    AppLimitRec lim[APP_LIMITS_MAX];
+};
+struct AppStoreHdr { uint32_t magic, crc; uint16_t count; uint16_t pad; };
+
+static AppRec  appStore[MAX_TRACKED_DEVICES];
+static bool    appStoreDirty = false;
+static SemaphoreHandle_t appSaveLock = nullptr;
+
+static AppRec *appFindLocked(const uint8_t *mac) {
+    for (int i = 0; i < MAX_TRACKED_DEVICES; i++)
+        if (appStore[i].used && memcmp(appStore[i].mac, mac, 6) == 0) return &appStore[i];
+    return nullptr;
+}
+
+static AppRec *appGetLocked(const uint8_t *mac) {
+    AppRec *r = appFindLocked(mac);
+    if (r) return r;
+    for (int i = 0; i < MAX_TRACKED_DEVICES; i++)
+        if (!appStore[i].used) {
+            memset(&appStore[i], 0, sizeof(appStore[i]));
+            memcpy(appStore[i].mac, mac, 6);
+            appStore[i].used = 1;
+            return &appStore[i];
+        }
+    return nullptr;
+}
+
+static void appSyncToDeviceLocked(int slot, const AppRec &r) {
+    DeviceUsage &d = devices[slot];
+    d.appBlockMask = r.blockMask;
+    d.appLimitN    = r.n;
+    for (int k = 0; k < APP_LIMITS_MAX; k++) {
+        d.appLimitApp[k] = r.lim[k].app;
+        d.appLimitMB[k]  = r.lim[k].mb;
+    }
+}
+
+static void appApplyLocked(int slot) {
+    DeviceUsage &d = devices[slot];
+    d.appBlockMask = 0;
+    d.appLimitN    = 0;
+    memset(d.appLimitApp, 0, sizeof(d.appLimitApp));
+    memset(d.appLimitMB, 0, sizeof(d.appLimitMB));
+    AppRec *r = appFindLocked(d.mac);
+    if (r) appSyncToDeviceLocked(slot, *r);
+}
+
+static void loadAppStore() {
+    memset(appStore, 0, sizeof(appStore));
+    Preferences p;
+    p.begin(APP_STORE_NS, true);
+    size_t len = p.getBytesLength(APP_STORE_KEY);
+    if (len < sizeof(AppStoreHdr) || len > sizeof(AppStoreHdr) + sizeof(AppRec) * MAX_TRACKED_DEVICES) { p.end(); return; }
+    uint8_t *buf = (uint8_t *)malloc(len);
+    if (!buf) { p.end(); return; }
+    if (p.getBytes(APP_STORE_KEY, buf, len) == len) {
+        AppStoreHdr h;
+        memcpy(&h, buf, sizeof(h));
+        const AppRec *recs = (const AppRec *)(buf + sizeof(h));
+        if (h.magic == APP_STORE_MAGIC && h.count <= MAX_TRACKED_DEVICES &&
+            len == sizeof(h) + (size_t)h.count * sizeof(AppRec) &&
+            esp_crc32_le(0, buf + sizeof(h), h.count * sizeof(AppRec)) == h.crc) {
+            for (int i = 0; i < h.count; i++) {
+                AppRec r = recs[i];
+                if (!r.used || r.n > APP_LIMITS_MAX) continue;
+                bool ok = true;
+                for (int k = 0; k < r.n; k++) if (r.lim[k].app >= APP_COUNT) ok = false;
+                if (ok) appStore[i] = r;
+            }
+        }
+    }
+    free(buf);
+    p.end();
+}
+
+static void saveAppStore() {
+    if (!appStoreDirty || !appSaveLock || xSemaphoreTake(appSaveLock, 0) != pdTRUE) return;
+    uint8_t *buf = (uint8_t *)malloc(sizeof(AppStoreHdr) + sizeof(AppRec) * MAX_TRACKED_DEVICES);
+    if (!buf) { xSemaphoreGive(appSaveLock); return; }
+    AppStoreHdr h = { APP_STORE_MAGIC, 0, 0, 0 };
+    portENTER_CRITICAL(&mux);
+    for (int i = 0; i < MAX_TRACKED_DEVICES; i++)
+        if (appStore[i].used) memcpy(buf + sizeof(h) + h.count++ * sizeof(AppRec), &appStore[i], sizeof(AppRec));
+    h.crc = esp_crc32_le(0, buf + sizeof(h), h.count * sizeof(AppRec));
+    appStoreDirty = false;
+    portEXIT_CRITICAL(&mux);
+    memcpy(buf, &h, sizeof(h));
+    Preferences p;
+    p.begin(APP_STORE_NS, false);
+    bool ok = h.count ? p.putBytes(APP_STORE_KEY, buf, sizeof(h) + h.count * sizeof(AppRec)) > 0 : p.remove(APP_STORE_KEY);
+    p.end();
+    free(buf);
+    if (!ok) { portENTER_CRITICAL(&mux); appStoreDirty = true; portEXIT_CRITICAL(&mux); }
+    xSemaphoreGive(appSaveLock);
+}
+
 // ---- slot table (call with `mux` held) -------------------------------------
 
 // Cut off by the monthly cap (not for whitelisted devices) or by its schedule (for everyone).
@@ -125,6 +237,7 @@ static void initSlotLocked(int i, const uint8_t *mac, bool newUser) {
         nextUserNo = (nextUserNo >= 250) ? 1 : nextUserNo + 1;
         cfgDirty = true;
     }
+    appApplyLocked(i);                  // per-app rules follow the MAC, not the slot
 }
 
 static int findOrCreateLocked(const uint8_t *mac) {
@@ -162,6 +275,17 @@ static inline uint32_t rateBytesPerSec(uint32_t kbps, uint32_t defKbps) {
     return k * 125u;                                   // kbit/s -> bytes/s
 }
 
+// Per-app blocks always apply; per-app limits do not for a trusted device.
+static inline bool appRuleBlocksLocked(const DeviceUsage &d, uint8_t app, uint64_t used, bool applyLimits) {
+    if (app == APP_OTHER || app >= APP_COUNT) return false;
+    if (d.appBlockMask & (1ULL << app)) return true;
+    if (!applyLimits) return false;
+    for (int k = 0; k < d.appLimitN; k++)
+        if (d.appLimitApp[k] == app && d.appLimitMB[k] &&
+            used >= (uint64_t)d.appLimitMB[k] * 1048576ULL) return true;
+    return false;
+}
+
 // Returns true when the frame must be dropped (blocked or over a speed cap).
 //   frame/plen: first buffer of the frame (Ethernet header first), len: whole frame
 static bool account(const uint8_t *frame, uint16_t plen, uint32_t len, bool upload) {
@@ -188,13 +312,18 @@ static bool account(const uint8_t *frame, uint16_t plen, uint32_t len, bool uplo
     int i = findOrCreateLocked(mac);
     if (i >= 0) {
         DeviceUsage &d = devices[i];
-        d.lastSeenMs = millis();
+        uint32_t nowMs = millis();
+        d.lastSeenMs = nowMs;
         if (isIp4 && localIp != 0) d.ip = localIp;
 
-        if (!toSelf && ((!d.whitelisted && (d.blocked || wanOff)) || extCut(d))) {          // the repeater itself stays reachable: it shows the notice
+        bool paused = d.pauseUntilMs && (int32_t)(nowMs - d.pauseUntilMs) < 0;
+        if (!paused && d.pauseUntilMs) d.pauseUntilMs = 0;                                  // the pause ran out
+        // A pause is an explicit action, so it applies to trusted devices too (like a schedule).
+        if (!toSelf && (paused || (!d.whitelisted && (d.blocked || wanOff)) || extCut(d))) {          // the repeater itself stays reachable: it shows the notice
             drop = true;
         } else {
-            if (!d.whitelisted && !toSelf) {
+            if (appRuleBlocksLocked(d, app, appBytes[i][app], !d.whitelisted)) drop = true;
+            if (!drop && !d.whitelisted && !toSelf) {
                 uint32_t devRate = rateBytesPerSec(upload ? d.upKbps : d.downKbps,
                                                    upload ? speed.defaultUpKbps : speed.defaultDownKbps);
                 uint32_t allRate = (upload ? speed.globalUpKbps : speed.globalDownKbps) * 125u;
@@ -586,6 +715,8 @@ void quota_init() {
     memset(hourApp, 0, sizeof(hourApp));
     memset(appHours, 0, sizeof(appHours));
     store_begin();                       // finds the storage partition (falls back to NVS when missing)
+    appSaveLock = xSemaphoreCreateMutex();
+    loadAppStore();                      // before the device table, so new slots pick their rules up
     lastResetKey = loadFromNvs();
     apIpNet = (uint32_t)WiFi.softAPIP();
     WiFi.softAPmacAddress(ownMac[0]);
@@ -666,12 +797,20 @@ void quota_loop() {
         saveHours(lastResetKey);
         lastHourSave = millis();
     }
+
+    // One signal sample a minute for the little chart on the Users page.
+    static uint32_t lastRssi = 0;
+    if (millis() - lastRssi >= 60UL * 1000UL) { lastRssi = millis(); quota_sampleRssi(); }
+
+    static uint32_t lastAppSave = 0;
+    if (appStoreDirty && millis() - lastAppSave >= 2000UL) { lastAppSave = millis(); saveAppStore(); }
 }
 
 void quota_saveNow() {
     saveCfg();
     saveUse(lastResetKey);
     if (hourDirty) saveHours(lastResetKey);
+    saveAppStore();
 }
 
 bool quota_hourly(const char *macStr, uint32_t hoursKB[24][CAT_COUNT], uint32_t *appMask) {
@@ -844,6 +983,112 @@ bool quota_setDeviceSpeed(const char *macStr, uint32_t downKbps, uint32_t upKbps
     });
 }
 
+bool quota_appBlock(const char *macStr, uint8_t app, bool on) {
+    uint8_t mac[6];
+    if (!parseMac(macStr, mac) || app >= APP_COUNT) return false;
+    bool found = false;
+    portENTER_CRITICAL(&mux);
+    int slot = findSlotLocked(mac);
+    AppRec *r = slot >= 0 ? appGetLocked(mac) : nullptr;
+    if (r) {
+        if (on) r->blockMask |= (1ULL << app); else r->blockMask &= ~(1ULL << app);
+        devices[slot].appBlockMask = r->blockMask;
+        appStoreDirty = true;
+        found = true;
+    }
+    portEXIT_CRITICAL(&mux);
+    return found;
+}
+
+bool quota_appLimit(const char *macStr, uint8_t app, uint32_t mb) {
+    uint8_t mac[6];
+    if (!parseMac(macStr, mac) || app >= APP_COUNT) return false;
+    bool found = false;
+    portENTER_CRITICAL(&mux);
+    int slot = findSlotLocked(mac);
+    AppRec *r = slot >= 0 ? appGetLocked(mac) : nullptr;
+    if (r) {
+        int at = -1;
+        for (int k = 0; k < r->n; k++) if (r->lim[k].app == app) { at = k; break; }
+        if (mb == 0) {
+            if (at >= 0) { r->lim[at] = r->lim[r->n - 1]; r->n--; }
+            found = true;
+        } else if (at >= 0) {
+            r->lim[at].mb = mb;
+            found = true;
+        } else if (r->n < APP_LIMITS_MAX) {
+            r->lim[r->n].app = app;
+            r->lim[r->n].mb  = mb;
+            r->n++;
+            found = true;
+        }
+        if (found) { appSyncToDeviceLocked(slot, *r); appStoreDirty = true; }
+    }
+    portEXIT_CRITICAL(&mux);
+    return found;
+}
+
+bool quota_appRulesReset(const char *macStr) {
+    uint8_t mac[6];
+    if (!parseMac(macStr, mac)) return false;
+    bool found = false;
+    portENTER_CRITICAL(&mux);
+    int slot = findSlotLocked(mac);
+    if (slot >= 0) {
+        AppRec *r = appFindLocked(mac);
+        if (r) { r->blockMask = 0; r->n = 0; memset(r->lim, 0, sizeof(r->lim)); appStoreDirty = true; }
+        DeviceUsage &d = devices[slot];
+        d.appBlockMask = 0; d.appLimitN = 0;
+        memset(d.appLimitApp, 0, sizeof(d.appLimitApp));
+        memset(d.appLimitMB, 0, sizeof(d.appLimitMB));
+        found = true;
+    }
+    portEXIT_CRITICAL(&mux);
+    return found;
+}
+
+bool quota_getAppRules(const char *macStr, AppRuleView &out) {
+    memset(&out, 0, sizeof(out));
+    uint8_t mac[6];
+    if (!parseMac(macStr, mac)) return false;
+    bool found = false;
+    portENTER_CRITICAL(&mux);
+    int slot = findSlotLocked(mac);
+    if (slot >= 0) {
+        const DeviceUsage &d = devices[slot];
+        out.blockMask = d.appBlockMask;
+        out.n = d.appLimitN;
+        for (int k = 0; k < d.appLimitN; k++) { out.app[k] = d.appLimitApp[k]; out.mb[k] = d.appLimitMB[k]; }
+        found = true;
+    }
+    portEXIT_CRITICAL(&mux);
+    return found;
+}
+
+bool quota_pause(const char *macStr, uint32_t minutes) {
+    if (minutes > 1440) return false;
+    return withDevice(macStr, [&](DeviceUsage &d) {
+        d.pauseUntilMs = minutes ? millis() + minutes * 60000UL : 0;
+        if (minutes) d.kickPending = true;              // reconnect once, so the notice page can show
+    });
+}
+
+void quota_sampleRssi() {
+    wifi_sta_list_t stations;
+    memset(&stations, 0, sizeof(stations));
+    if (esp_wifi_ap_get_sta_list(&stations) != ESP_OK) stations.num = 0;
+    portENTER_CRITICAL(&mux);
+    for (int i = 0; i < MAX_TRACKED_DEVICES; i++) {
+        if (!devices[i].active) continue;
+        int8_t v = 0;
+        for (int s = 0; s < stations.num; s++)
+            if (memcmp(stations.sta[s].mac, devices[i].mac, 6) == 0) { v = stations.sta[s].rssi; break; }
+        devices[i].rssiHist[devices[i].rssiHead] = v;
+        devices[i].rssiHead = (uint8_t)((devices[i].rssiHead + 1) % RSSI_HIST);
+    }
+    portEXIT_CRITICAL(&mux);
+}
+
 SpeedConfig quota_getSpeedConfig() {
     SpeedConfig c;
     portENTER_CRITICAL(&mux);
@@ -965,6 +1210,7 @@ bool quota_wantsNotice(uint32_t ip, bool isCheck) {
     for (int i = 0; i < MAX_TRACKED_DEVICES; i++) {
         if (!devices[i].active || devices[i].ip != ip) continue;
         DeviceUsage &d = devices[i];
+        if (d.pauseUntilMs && (int32_t)(millis() - d.pauseUntilMs) < 0) { yes = true; break; }
         if (extCut(d)) { yes = true; break; }
         if (d.whitelisted) break;
         if (d.blocked || wanOff) { yes = true; break; }
@@ -1020,6 +1266,8 @@ bool quota_forget(const char *macStr) {
     bool found = false;
     portENTER_CRITICAL(&mux);
     int i = findSlotLocked(mac);
+    AppRec *ar = appFindLocked(mac);
+    if (ar) { memset(ar, 0, sizeof(*ar)); appStoreDirty = true; }
     if (i >= 0) {
         memset(&devices[i], 0, sizeof(DeviceUsage));
         memset(appBytes[i], 0, sizeof(appBytes[i]));

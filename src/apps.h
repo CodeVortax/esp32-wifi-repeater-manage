@@ -112,6 +112,7 @@ struct AppRule { char suffix[41]; uint8_t app; };
 bool apps_customAdd(const char *suffix, uint8_t app);      // false: invalid or table full
 bool apps_customRemove(const char *suffix);
 int  apps_customList(AppRule *out, int maxCount);
+bool apps_customReplace(const AppRule *in, int n);         // restore from a backup: clears, then adds the valid ones
 bool apps_validSuffix(const char *suffix);                 // lower-case letters, digits, '.', '-'; has a dot
 
 // ---- IP -> app memory (filled from DNS answers, read for every frame) ----

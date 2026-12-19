@@ -67,6 +67,31 @@ bool schedule_set(const uint8_t mac[6], SchedWin wd, SchedWin we) {
     return ok;
 }
 
+int schedule_export(Sched *out, int maxCount) {
+    load();
+    int n;
+    portENTER_CRITICAL(&smux);
+    n = count < maxCount ? count : maxCount;
+    memcpy(out, list, n * sizeof(Sched));
+    portEXIT_CRITICAL(&smux);
+    return n;
+}
+
+bool schedule_import(const Sched *in, int n, uint8_t weekendMask) {
+    load();
+    portENTER_CRITICAL(&smux);
+    count = 0;
+    for (int i = 0; i < n && count < SCHED_MAX; i++) {
+        if (!sched_valid(in[i].wd) || !sched_valid(in[i].we)) continue;
+        if (sched_none(in[i].wd) && sched_none(in[i].we)) continue;
+        list[count++] = in[i];
+    }
+    weekend = weekendMask & 0x7F;
+    portEXIT_CRITICAL(&smux);
+    save();
+    return true;
+}
+
 uint8_t schedule_weekendMask() { load(); return weekend; }
 
 bool schedule_setWeekendMask(uint8_t mask) {

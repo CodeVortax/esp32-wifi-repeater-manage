@@ -17,6 +17,7 @@ struct SettingsCache {
     char adminPass[65];
     char tgToken[101];
     char tgChat[21];
+    char tz[64];
     bool ready;
 };
 static SettingsCache cache;
@@ -39,6 +40,7 @@ static void loadCache() {
     readKeyInto("web_pass", WEB_ADMIN_PASSWORD, tmp.adminPass, sizeof(tmp.adminPass));
     readKeyInto("tg_token", TELEGRAM_BOT_TOKEN, tmp.tgToken,  sizeof(tmp.tgToken));
     readKeyInto("tg_chat",  TELEGRAM_CHAT_ID,   tmp.tgChat,   sizeof(tmp.tgChat));
+    readKeyInto("tz",       TZ_INFO,            tmp.tz,       sizeof(tmp.tz));
     tmp.ready = true;
     portENTER_CRITICAL(&cacheMux);
     memcpy(&cache, &tmp, sizeof(cache));
@@ -91,6 +93,7 @@ String settings_getApPassword()     { return cachedCopy(cache.apPass); }
 String settings_getAdminPassword()  { return cachedCopy(cache.adminPass); }
 String settings_getTelegramToken()  { return cachedCopy(cache.tgToken); }
 String settings_getTelegramChatId() { return cachedCopy(cache.tgChat); }
+String settings_getTimeZone()       { return cachedCopy(cache.tz); }
 
 bool settings_isDefaultAdminPassword() {
     return settings_getAdminPassword() == WEB_ADMIN_PASSWORD;
@@ -110,6 +113,27 @@ static bool printable(const String &s) {
         uint8_t c = (uint8_t)s[i];
         if (c < 0x20 || c == 0x7F) return false;
     }
+    return true;
+}
+
+// POSIX TZ strings look like "EET-2EEST,M4.5.5/0,M10.5.4/24" or "UTC0".
+static bool validTz(const String &tz) {
+    if (tz.length() == 0 || tz.length() > 63 || !printable(tz)) return false;
+    for (size_t i = 0; i < tz.length(); i++) {
+        char c = tz[i];
+        if (!(isalnum((unsigned char)c) || c == '+' || c == '-' || c == ':' || c == ',' || c == '.' || c == '/')) return false;
+    }
+    return true;
+}
+
+bool settings_setTimeZone(const String &tz) {
+    if (!validTz(tz)) return false;
+    Preferences p;
+    p.begin(NS, false);
+    p.putString("tz", tz);
+    p.end();
+    invalidateCache();
+    loadCache();
     return true;
 }
 

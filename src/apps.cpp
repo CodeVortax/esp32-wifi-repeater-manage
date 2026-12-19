@@ -348,6 +348,18 @@ bool apps_customRemove(const char *suffix) {
     return found;
 }
 
+bool apps_customReplace(const AppRule *in, int n) {
+    APPS_LOCK();
+    customCount = 0;
+    for (int i = 0; i < n && customCount < MAX_CUSTOM_RULES; i++) {
+        if (!apps_validSuffix(in[i].suffix) || in[i].app >= APP_COUNT) continue;
+        customRules[customCount++] = in[i];
+    }
+    APPS_UNLOCK();
+    saveCustom();
+    return true;
+}
+
 int apps_customList(AppRule *out, int maxCount) {
     int n;
     APPS_LOCK();

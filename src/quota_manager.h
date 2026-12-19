@@ -5,6 +5,8 @@
 
 #define SPEED_DEFAULT    0xFFFFFFFFu   // "use the default speed" (0 = unlimited)
 #define NAME_MAX_BYTES   32
+#define RSSI_HIST        24          // signal samples kept per device (one a minute)
+#define APP_LIMITS_MAX   4           // per-app daily limits per device
 
 struct DeviceUsage {
     uint8_t  mac[6];
@@ -30,7 +32,22 @@ struct DeviceUsage {
     bool     warnPending;               // the user has not seen it yet
     uint32_t warnSince;                 // millis() when it was triggered
     uint32_t lastSeenMs;                // millis() of the last frame
+    uint32_t pauseUntilMs;              // internal: "pause internet" until this millis(), 0 = off (not saved)
+    int8_t   rssiHist[RSSI_HIST];       // last RSSI samples, oldest first after rotation (0 = was offline)
+    uint8_t  rssiHead;
+    uint64_t appBlockMask;              // per-app blocks (bit = app id), set from the dashboard
+    uint8_t  appLimitN;
+    uint8_t  appLimitApp[APP_LIMITS_MAX];
+    uint32_t appLimitMB[APP_LIMITS_MAX];
     Bucket   dl, ul;                    // internal: speed limiter state
+};
+
+// What the dashboard needs for one device's per-app rules.
+struct AppRuleView {
+    uint64_t blockMask;
+    uint8_t  n;
+    uint8_t  app[APP_LIMITS_MAX];
+    uint32_t mb[APP_LIMITS_MAX];
 };
 
 struct SpeedConfig {
@@ -63,6 +80,12 @@ bool quota_unblock(const char *macStr);
 bool quota_setWhitelist(const char *macStr, bool enabled);
 bool quota_setName(const char *macStr, const char *name);                 // "" clears the name
 bool quota_setDeviceSpeed(const char *macStr, uint32_t downKbps, uint32_t upKbps);
+bool quota_pause(const char *macStr, uint32_t minutes);                 // 0 = resume; not saved across a reboot
+void quota_sampleRssi();                                               // append one RSSI sample per device (call every minute)
+bool quota_appBlock(const char *macStr, uint8_t app, bool on);         // drop this app's traffic for the device
+bool quota_appLimit(const char *macStr, uint8_t app, uint32_t mb);     // daily MB for this app (0 = remove)
+bool quota_getAppRules(const char *macStr, AppRuleView &out);          // false: unknown device
+bool quota_appRulesReset(const char *macStr);                          // remove every per-app rule
 
 // When was it used? hoursKB[h][category] = KB moved in local hour h today; appMask[app] has bit h set
 // when that app moved at least 64 KB in hour h. macStr == nullptr: all devices together.

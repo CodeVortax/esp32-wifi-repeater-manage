@@ -10,6 +10,8 @@ String settings_getApPassword();
 String settings_getAdminPassword();
 String settings_getTelegramToken();
 String settings_getTelegramChatId();
+String settings_getTimeZone();                       // POSIX TZ string, e.g. "EET-2EEST,M4.5.5/0,M10.5.4/24"
+bool   settings_setTimeZone(const String &tz);       // false: empty, too long or invalid characters
 
 bool   settings_isDefaultAdminPassword();
 bool   settings_telegramConfigured();

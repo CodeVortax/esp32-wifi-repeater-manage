@@ -38,6 +38,7 @@ header.top h1{font-size:1.35rem;margin:0;flex:1;font-weight:650}
 .stats{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:14px}
 .stat{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:13px 14px}
 .stat b{display:block;font-size:1.35rem;font-variant-numeric:tabular-nums;margin-top:2px}
+.spark{width:120px;height:26px;flex:none}
 .stat span{color:var(--muted);font-size:.78rem}
 .muted{color:var(--muted)}.small{font-size:.8rem}
 .row{display:flex;align-items:center;gap:10px}
@@ -126,6 +127,10 @@ nav.bottom{display:none}
     </div>
     <div class="note" data-t="speedBlankHint"></div>
     <label class="row" style="margin-top:14px"><input type="checkbox" id="dWhite" style="width:auto"><span data-t="whitelist"></span></label>
+    <label class="f" for="dPause" data-t="pauseFor"></label>
+    <input id="dPause" type="number" min="0" max="1440" inputmode="numeric" placeholder="0">
+    <label class="f" for="dGroup" data-t="group"></label>
+    <select id="dGroup"></select>
     <div class="msg" id="dMsg"></div>
     <div class="row between wrap" style="margin-top:6px">
       <span class="row" style="gap:6px"><button type="button" class="btn" id="dBlock"></button><button type="button" class="btn danger" id="dForget" data-t="forget"></button></span>
@@ -190,7 +195,7 @@ const I18N = {
   clockWait:'The clock is not set yet, so hourly data starts once the repeater has internet.',
   inetTitle:'Internet',inetOn:'Internet is ON',inetOff:'Internet is OFF for all users',inetBtnOff:'Turn internet off',inetBtnOn:'Turn internet on',inetNote:'Cuts every device off from the internet, like unplugging the WAN cable. This dashboard keeps working, and devices marked trusted are not affected.',
   dnsTitle:'DNS provider (filtering)',dnsHow:'The repeater asks this DNS for every name. Family and ad-filter providers block adult or ad sites for everybody. This is plain DNS; phones using Private DNS / DoH / VPN skip it.',
-  dnsActive:'In use',dnsA:'First DNS (IPv4)',dnsB:'Second DNS (optional)',dnsSaved:'DNS saved. It applies right away.'},
+  dnsActive:'In use',dnsA:'First DNS (IPv4)',dnsB:'Second DNS (optional)',dnsSaved:'DNS saved. It applies right away.',appRules:'Per-app rules',appRulesNote:'Block an app or give it its own daily MB limit. Apps are recognised by DNS, so Private DNS / VPN traffic shows as Other.',appLimitMB:'Daily limit (MB)',group:'Group',groupNotSet:'No group',groupsTitle:'Device groups',groupNew:'New group',groupNone:'No groups yet.',groupMembers:'Members',groupAdd:'Add',groupName:'Group name',groupLimit:'Daily limit (MB)',groupDelete:'Delete group',groupAsk:'Delete this group? Its devices keep their current settings.',groupsNote:'A group is a profile: saving it copies its limit and speed caps to every member. Devices keep their own values afterwards.',pauseFor:'Pause internet for (minutes, 0 = off)',paused:'paused',tzTitle:'Time zone',tzLabel:'POSIX time zone',tzHint:'Used for the daily reset, the hourly chart and the schedules. Example: EET-2EEST,M4.5.5/0,M10.5.4/24 (Egypt), UTC0, CET-1CEST,M3.5.0,M10.5.0/3.',tzSave:'Save time zone',ntpNote:'Devices behind the repeater can set their clock from it (NTP), even while internet is off.'},
  ar:{overview:'نظرة عامة',users:'المستخدمون',apps:'التطبيقات',speed:'السرعة',settings:'الإعدادات',system:'النظام',
   connected:'مباشر',offline:'إعادة الاتصال...',
   online:'متصل',offlineU:'غير متصل',noUsers:'لم يتصل أي جهاز بعد.',
@@ -237,7 +242,7 @@ const I18N = {
   clockWait:'الساعة لم تُضبط بعد، لذلك تبدأ بيانات الساعات عندما يصل الريبيتر للإنترنت.',
   inetTitle:'الإنترنت',inetOn:'الإنترنت يعمل',inetOff:'الإنترنت مقطوع عن كل المستخدمين',inetBtnOff:'إيقاف الإنترنت',inetBtnOn:'تشغيل الإنترنت',inetNote:'يقطع الإنترنت عن كل الأجهزة كأنك فصلت كابل WAN. تبقى هذه اللوحة تعمل ولا يتأثر الجهاز الموثوق.',
   dnsTitle:'مزوّد DNS (للفلترة)',dnsHow:'يسأل الريبيتر هذا الـ DNS عن كل اسم. مزوّدو العائلة والإعلانات يحجبون مواقع البالغين أو الإعلانات عن الجميع. هذا DNS عادي؛ الهواتف التي تستخدم DNS الخاص / DoH / VPN تتجاوزه.',
-  dnsActive:'قيد الاستخدام',dnsA:'DNS الأول (IPv4)',dnsB:'DNS الثاني (اختياري)',dnsSaved:'تم حفظ DNS ويعمل فورًا.'}
+  dnsActive:'قيد الاستخدام',dnsA:'DNS الأول (IPv4)',dnsB:'DNS الثاني (اختياري)',dnsSaved:'تم حفظ DNS ويعمل فورًا.',appRules:'قواعد لكل تطبيق',appRulesNote:'احظر تطبيقًا أو أعطه حدًا يوميًا بالميجابايت. التطبيقات تُعرف من DNS، لذلك DNS الخاص / VPN يظهر كـ "أخرى".',appLimitMB:'الحد اليومي (MB)',group:'المجموعة',groupNotSet:'بدون مجموعة',groupsTitle:'مجموعات الأجهزة',groupNew:'مجموعة جديدة',groupNone:'لا توجد مجموعات بعد.',groupMembers:'الأعضاء',groupAdd:'إضافة',groupName:'اسم المجموعة',groupLimit:'الحد اليومي (MB)',groupDelete:'حذف المجموعة',groupAsk:'حذف هذه المجموعة؟ أجهزتها تحتفظ بإعداداتها الحالية.',groupsNote:'المجموعة ملف تعريف: حفظها ينسخ حدها وسقف سرعتها لكل عضو. بعدها يحتفظ كل جهاز بقيمه.',pauseFor:'إيقاف الإنترنت لمدة (دقائق، 0 = إيقاف المؤقت)',paused:'موقوف',tzTitle:'المنطقة الزمنية',tzLabel:'المنطقة الزمنية (POSIX)',tzHint:'تُستخدم في تصفير اليوم والشارت بالساعة والجداول. مثال: EET-2EEST,M4.5.5/0,M10.5.4/24 (مصر)، UTC0، CET-1CEST,M3.5.0,M10.5.0/3.',tzSave:'حفظ المنطقة الزمنية',ntpNote:'الأجهزة خلف الريبيتر تقدر تضبط وقتها منه (NTP) حتى والإنترنت مقطوع.'}
 };
 let lang=(navigator.language||'').toLowerCase().startsWith('ar')?'ar':'en';
 try{const s=localStorage.getItem('lang');if(s==='ar'||s==='en')lang=s}catch(e){}
@@ -391,13 +396,27 @@ function topAppsFor(mac,n){
   const list=(S.apps?.devices?.[mac]||[]).filter(p=>p[0]!==0).sort((a,b)=>b[1]-a[1]).slice(0,n);
   return list;
 }
+function rssiSpark(d){
+  const hist=d.rssiHist||[]; if(!hist.some(v=>v))return null;
+  const W=120,H=26,pts=[];
+  hist.forEach((v,i)=>{if(!v)return;const x=i/(hist.length-1)*W;const y=H-((v+95)/65)*H;pts.push([x,Math.max(0,Math.min(H,y))])});
+  if(!pts.length)return null;
+  const s=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  s.setAttribute('viewBox',`0 0 ${W} ${H}`);s.setAttribute('class','spark');
+  const pl=document.createElementNS('http://www.w3.org/2000/svg','polyline');
+  pl.setAttribute('points',pts.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' '));
+  pl.setAttribute('fill','none');pl.setAttribute('stroke','currentColor');pl.setAttribute('stroke-width','2');
+  s.append(pl);
+  return h('div',{class:'row small muted',style:'gap:6px'},s,h('span',null,t('signal')+': '+d.rssi+' dBm'));
+}
 function rUsers(){
   const devs=[...S.status.devices].sort((a,b)=>(b.online-a.online)||(a.userNo-b.userNo));
   if(!devs.length)return h('div',{class:'empty'},t('noUsers'));
-  return h('div',{class:'grid'},...devs.map(d=>{
+  return h('div',null,h('div',{class:'grid'},...devs.map(d=>{
     const apps=topAppsFor(d.mac,4);
     const tags=[];
     if(d.blocked)tags.push(h('span',{class:'tag red'},t('blocked')));
+    if(d.pauseMin)tags.push(h('span',{class:'tag red'},t('paused')+' '+d.pauseMin+'m'));
     if(d.whitelisted)tags.push(h('span',{class:'tag green'},t('trusted')));
     if(d.limitMB>0)tags.push(h('span',{class:'tag amber'},fmtBytes(d.bytesToday)+' / '+d.limitMB+' MB'));
     if(d.down!==-1||d.up!==-1)tags.push(h('span',{class:'tag'},'↓ '+fmtSpeed(d.down)+'  ↑ '+fmtSpeed(d.up)));
@@ -411,10 +430,66 @@ function rUsers(){
         h('span',{class:'row',style:'gap:6px'},h('button',{class:'btn sm',type:'button',onclick:()=>openDetail(d.mac)},t('details')),h('button',{class:'btn sm',type:'button',onclick:()=>openDialog(d.mac)},t('rename')))),
       h('div',{class:'row between'},h('span',{class:'muted small'},t('today')),h('b',null,fmtBytes(d.bytesToday))),
       ...catBar(d.cats),
+      rssiSpark(d),
       apps.length?h('div',{class:'small'},...apps.map(p=>h('div',{class:'row between',style:'padding:2px 0'},h('span',null,appName(p[0])),h('span',{class:'muted'},fmtKB(p[1]))))):null,
       tags.length?h('div',{class:'row wrap',style:'gap:6px'},...tags):null,
       h('div',{class:'muted small'},t('allTime')+': '+fmtBytes(d.bytesAllTime)));
-  }));
+  })),groupsCard());
+}
+
+function groupsCard(){
+  const gs=S.status.groups||[];
+  return h('div',{class:'card'},h('div',{class:'row between'},
+      h('h2',{style:'margin:0'},t('groupsTitle')),
+      gs.length<8?h('button',{class:'btn sm',type:'button',onclick:()=>openGroup(-1)},t('groupNew')):null),
+    gs.length?h('table',null,...gs.map(g=>h('tr',null,
+      h('td',null,g.name),
+      h('td',{class:'small muted'},g.limitMB+' MB · ↓'+fmtSpeed(g.down)+' ↑'+fmtSpeed(g.up)),
+      h('td',{class:'n small'},g.members),
+      h('td',{style:'text-align:end'},h('button',{class:'btn sm',type:'button',onclick:()=>openGroup(g.id)},t('rename'))))))
+      :h('div',{class:'empty'},t('groupNone')),
+    h('div',{class:'note'},t('groupsNote')));
+}
+
+function openGroup(id){
+  const gs=S.status.groups||[];
+  const g=id>=0?gs.find(x=>x.id===id):null;
+  if(id<0){for(let i=0;i<8;i++) if(!gs.some(x=>x.id===i)){id=i;break}}
+  $('d2Title').textContent=g?g.name:t('groupNew');
+  $('d2Sub').textContent=g?t('groupMembers')+': '+g.members:'';
+  const msg=h('div',{class:'msg'});
+  const iName=h('input',{value:g?.name||'',maxlength:'23'});
+  const iLim=h('input',{type:'number',min:'0',value:g?g.limitMB:'',placeholder:'0'});
+  const iDown=h('input',{type:'number',min:'0',step:'0.1',value:g&&g.down?g.down/1000:'',placeholder:'0'});
+  const iUp=h('input',{type:'number',min:'0',step:'0.1',value:g&&g.up?g.up/1000:'',placeholder:'0'});
+  const save=async()=>{
+    const x=await post('/api/groups/save',{id,name:iName.value.trim(),limitMB:iLim.value||'0',
+      down:toKbps(iDown.value||'0'),up:toKbps(iUp.value||'0')});
+    if(!x.ok){msg.className='msg err';msg.textContent=x.text||t('failed');return}
+    $('dlg2').close();poke();
+  };
+  const members=(S.status.devices||[]).filter(d=>d.group===id);
+  const notMembers=(S.status.devices||[]).filter(d=>d.group!==id);
+  const addSel=h('select',null,...notMembers.map(d=>h('option',{value:d.mac},userName(d))));
+  const body=h('div',null,
+    h('label',{class:'f'},t('groupName')),iName,
+    h('div',{class:'two'},h('div',null,h('label',{class:'f'},t('groupLimit')),iLim),
+      h('div',null,h('label',{class:'f'},t('downMbps')),iDown)),
+    h('div',{class:'two'},h('div',null,h('label',{class:'f'},t('upMbps')),iUp),h('div')),
+    g?h('div',null,h('h2',{style:'margin-top:18px;font-size:.95rem'},t('groupMembers')),
+      members.length?h('table',null,...members.map(d=>h('tr',null,h('td',null,userName(d)),
+        h('td',{style:'text-align:end'},h('button',{class:'btn sm danger',type:'button',onclick:async()=>{
+          const x=await post('/api/groups/assign',{mac:d.mac,group:'-1'});if(x.ok){$('dlg2').close();poke()}}},t('remove'))))))
+        :h('div',{class:'empty'},t('noUsers')),
+      notMembers.length?h('div',{class:'row',style:'margin-top:10px'},addSel,h('button',{class:'btn sm',type:'button',onclick:async()=>{
+        const x=await post('/api/groups/assign',{mac:addSel.value,group:String(id)});if(x.ok){$('dlg2').close();poke()}}},t('groupAdd'))):null):null,
+    h('div',{class:'row between',style:'margin-top:18px'},
+      g?h('button',{class:'btn danger',type:'button',onclick:async()=>{
+        if(!confirm(t('groupAsk')))return;const x=await post('/api/groups/remove',{id:String(id)});if(x.ok){$('dlg2').close();poke()}}},t('groupDelete')):h('span'),
+      h('button',{class:'btn primary',type:'button',onclick:save},t('save'))),
+    msg);
+  $('d2Body').replaceChildren(body);
+  $('dlg2').showModal();
 }
 
 function appOptions(selected){
@@ -524,6 +599,16 @@ function rSettings(){
     h('div',{class:'note'},t('noticeHow')),h('div',{class:'note'},t('noticeLink')),
     h('div',{class:'dom',style:'direction:ltr;margin-top:4px'},h('b',null,'http://'+ap+'/my_usage'),h('div',{class:'muted small'},'http://usage.lan  ·  http://my.usage  ·  http://'+ap+'/#my_usage')),
     h('div',{class:'note'},t('noticeLang')));
+  const tzMsg=h('div',{class:'msg'});
+  const tzInp=h('input',{value:S.status.sys.tz||'',autocapitalize:'off',spellcheck:'false',dir:'ltr'});
+  const tzCard=h('div',{class:'card'},h('h2',null,t('tzTitle')),
+    h('div',null,h('label',{class:'f'},t('tzLabel')),tzInp),
+    h('div',{class:'note'},t('tzHint')),h('div',{class:'note'},t('ntpNote')),
+    h('div',{style:'margin-top:12px'},h('button',{class:'btn primary',type:'button',onclick:async()=>{
+      const x=await post('/api/timezone',{tz:tzInp.value.trim()});
+      tzMsg.className='msg '+(x.ok?'ok':'err');tzMsg.textContent=x.ok?t('saved'):(x.text||t('failed'));
+      if(x.ok)poke();
+    }},t('tzSave'))),tzMsg);
   const wrap=h('div',null,noticeCard,h('div',{class:'card'},
     h('h2',null,t('wifi')),
     h('div',{class:'two'},fld('sta_ssid',t('staSsid')),fld('sta_password',t('staPass'),'password'),fld('ap_ssid',t('apSsid')),fld('ap_password',t('apPass'),'password')),
@@ -534,7 +619,7 @@ function rSettings(){
       const body={};for(const k in ids)body[k]=ids[k].value;
       const x=await post('/api/settings',body);
       msg.className='msg '+(x.ok?'ok':'err');msg.textContent=x.text||(x.ok?t('saved'):t('failed'));
-    }},t('saveReboot'))),msg));
+    }},t('saveReboot'))),msg),tzCard);
   api('/api/settings').then(r=>r.json()).then(j=>{ids.sta_ssid.placeholder=j.sta_ssid||'';ids.ap_ssid.placeholder=j.ap_ssid||''}).catch(()=>{});
   return wrap;
 }
@@ -909,9 +994,26 @@ async function openDetail(mac){
   $('d2Title').textContent=userName(d);$('d2Sub').textContent=(d.ip?d.ip+' · ':'')+d.mac;
   const body=$('d2Body');body.replaceChildren(h('div',{class:'empty'},'...'));
   $('dlg2').showModal();
-  let j;
+  let j,rules={block:[],limits:[]};
   try{const r=await api('/api/user?mac='+encodeURIComponent(mac));if(!r.ok)throw 0;j=await r.json()}
   catch(e){body.replaceChildren(h('div',{class:'empty'},t('failed')));return}
+  try{rules=await (await api('/api/apprules?mac='+encodeURIComponent(mac))).json()}catch(e){}
+  const usage=S.apps?.devices?.[mac]||[];
+  const ruleIds=[...new Set([...usage.filter(p=>p[0]!==0).sort((a,b)=>b[1]-a[1]).map(p=>p[0]),...(rules.limits||[]).map(l=>l.app),...(rules.block||[])])].slice(0,12);
+  const appRulesCard=()=>{
+    if(!ruleIds.length)return h('div',null,h('h2',{style:'margin:18px 0 6px;font-size:.95rem'},t('appRules')),h('div',{class:'empty'},t('noApps')));
+    const rows=ruleIds.map(id=>{
+      const cur=(rules.limits||[]).find(l=>l.app===id)?.mb||'';
+      const cb=h('input',{type:'checkbox',style:'width:auto',checked:(rules.block||[]).includes(id)?true:null,onchange:async e=>{
+        const x=await post('/api/appblock',{mac,app:id,on:e.target.checked?'1':'0'});toast(x.ok?t('saved'):t('failed'));}});
+      const lim=h('input',{type:'number',min:'0',style:'max-width:110px',value:cur,placeholder:'MB',onchange:async e=>{
+        const x=await post('/api/applimit',{mac,app:id,mb:e.target.value.trim()||'0'});toast(x.ok?t('saved'):t('failed'));}});
+      return h('tr',null,h('td',null,appName(id)),h('td',null,cb),h('td',null,lim));
+    });
+    return h('div',null,h('h2',{style:'margin:18px 0 6px;font-size:.95rem'},t('appRules')),
+      h('div',{class:'note'},t('appRulesNote')),
+      h('table',null,h('tr',null,h('th',null,t('app')),h('th',null,t('block')),h('th',null,t('appLimitMB'))),...rows));
+  };
   const pc=m=>{let c=0;while(m){c+=m&1;m>>>=1}return c};
   const apps=j.apps.map(p=>({id:p[0],mask:p[1]})).sort((a,b)=>pc(b.mask)-pc(a.mask)).slice(0,10);
   body.replaceChildren(
@@ -926,6 +1028,7 @@ async function openDetail(mac){
     j.top.length?h('table',null,...j.top.map(r=>h('tr',null,h('td',{class:'dom'},r[0]),h('td',null,r[2]?h('span',{class:'tag'},appName(r[2])):null),h('td',{class:'n small muted'},'×'+r[1]),
        h('td',{style:'text-align:end'},h('button',{class:'btn sm',type:'button',onclick:async()=>{if(await blockRule(r[0],'block'))toast(t('saved'))}},t('blockSite'))))))
       :h('div',{class:'empty'},t('noData')),
+    appRulesCard(),
     S.status.sys.time<1700000000?h('div',{class:'note'},t('clockWait')):null);
 }
 $('d2Close').onclick=()=>$('dlg2').close();
@@ -985,6 +1088,9 @@ function openDialog(mac){
   $('dLimit').value=d.limitMB||'';
   $('dDown').value=d.down>=0?d.down/1000:'';$('dUp').value=d.up>=0?d.up/1000:'';
   $('dWhite').checked=!!d.whitelisted;
+  $('dPause').value=d.pauseMin||'';
+  $('dGroup').replaceChildren(h('option',{value:'-1'},t('groupNotSet')),...(S.status.groups||[]).map(g=>h('option',{value:g.id},g.name)));
+  $('dGroup').value=d.group>=0?String(d.group):'-1';
   $('dBlock').textContent=d.blocked?t('unblock'):t('block');
   $('dForget').style.display=d.online?'none':'';
   $('dMsg').textContent='';$('dMsg').className='msg';
@@ -1009,11 +1115,15 @@ $('dSave').onclick=async()=>{
   if([down,up].some(v=>v!=='default'&&!(Number(v)>=0&&Number(v)<=1000000)))return bad(t('failed'));
   const limit=$('dLimit').value.trim()===''?'0':$('dLimit').value.trim();
   if(!/^\d+$/.test(limit))return bad(t('failed'));
+  const pause=$('dPause').value.trim()===''?'0':$('dPause').value.trim();
+  if(!/^\d+$/.test(pause)||Number(pause)>1440)return bad(t('failed'));
   const jobs=[
     post('/api/rename',{mac:dlgMac,name:$('dName').value.trim()}),
     post('/api/setLimit',{mac:dlgMac,mb:limit}),
     post('/api/speed',{mac:dlgMac,down,up}),
-    post('/api/whitelist',{mac:dlgMac,enabled:$('dWhite').checked?'1':'0'})
+    post('/api/whitelist',{mac:dlgMac,enabled:$('dWhite').checked?'1':'0'}),
+    post('/api/pause',{mac:dlgMac,minutes:pause}),
+    post('/api/groups/assign',{mac:dlgMac,group:$('dGroup').value})
   ];
   const res=await Promise.all(jobs);
   const fail=res.find(r=>!r.ok);
