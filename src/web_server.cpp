@@ -415,7 +415,8 @@ void webServer_init() {
         JsonArray hs = doc["hours"].to<JsonArray>();
         uint64_t catSum[CAT_COUNT] = {0};
         if (ab && quota_appBytes(ci.macStr, ab)) {
-            // the biggest six apps
+            // Add up the categories before the biggest-six loop clears the entries it picks.
+            for (int a = 0; a < APP_COUNT; a++) catSum[apps_category(a)] += ab[a];
             for (int k = 0; k < 6; k++) {
                 int best = -1;
                 for (int a = 1; a < APP_COUNT; a++) if (ab[a] > 0 && (best < 0 || ab[a] > ab[best])) best = a;
@@ -426,7 +427,6 @@ void webServer_init() {
                 ab[best] = 0;
             }
         }
-        if (ab) { quota_appBytes(ci.macStr, ab); for (int a = 0; a < APP_COUNT; a++) catSum[apps_category(a)] += ab[a]; }
         for (int c = 0; c < CAT_COUNT; c++) cats.add((double)catSum[c]);
         if (hours && mask && quota_hourly(ci.macStr, hours, mask)) {
             for (int h = 0; h < 24; h++) { JsonArray row = hs.add<JsonArray>(); for (int c = 0; c < CAT_COUNT; c++) row.add(hours[h][c]); }

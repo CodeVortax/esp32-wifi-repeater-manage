@@ -1,5 +1,5 @@
 # Name,    Type, SubType, Offset,   Size,     Flags
-# 4 MB flash, ONE firmware slot (no OTA): updates are flashed over USB at 0x20000, so the
+# 4 MB flash, ONE firmware slot (no OTA): updates are flashed at 0x20000 (USB or the browser flasher), so the
 # bootloader, partition table, NVS settings and the storage partition are never touched.
 # NVS keeps its old offset and size, so settings survive moving from the dual-slot layout.
 nvs,       data, nvs,     0x9000,   0x10000,

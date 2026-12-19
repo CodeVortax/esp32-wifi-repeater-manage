@@ -244,10 +244,17 @@ static IPAddress upstreamDns() {
 // Transparent proxy: log the query, forward it upstream, relay the answer.
 // Runs in its own task so a slow upstream never stalls the rest of the firmware.
 static void dnsTask(void *) {
-    static uint8_t query[512];
+    // Modern clients add an EDNS0 OPT record and often send 1232-byte buffers. A smaller
+    // query buffer would make us drain and ignore those queries, so match the reply size.
+    static uint8_t query[1232];
     static uint8_t reply[1232];         // enough for EDNS0 answers
     WiFiUDP server;
     server.begin(DNS_PORT);
+    // One upstream socket for the life of the task: opening and closing a UDP socket for
+    // every lookup costs time and heap, and the port number does not matter.
+    WiFiUDP upstream;
+    bool upstreamOpen = false;
+    int  upstreamTimeouts = 0;
     Serial.println("[DNS] monitor/proxy listening on :53");
 
     for (;;) {
@@ -322,10 +329,13 @@ static void dnsTask(void *) {
         bool fromCache = respLen > 0;
         for (int k = 0; k < 2 && respLen == 0; k++) {
             if (servers[k] == IPAddress(0, 0, 0, 0)) continue;
-            WiFiUDP upstream;
-            if (!upstream.begin(0)) continue;
-            upstream.beginPacket(servers[k], DNS_PORT);
-            upstream.write(query, len);
+            if (!upstreamOpen) upstreamOpen = upstream.begin(0) != 0;
+            if (!upstreamOpen) break;
+            // There is only ever one query in flight here, so anything already waiting is a
+            // late answer from an earlier timeout. Drop it before sending, or it could be
+            // mistaken for this query's answer (same transaction id by chance).
+            while (upstream.parsePacket() > 0) while (upstream.available()) upstream.read();
+            if (!upstream.beginPacket(servers[k], DNS_PORT) || upstream.write(query, len) != (size_t)len) continue;
             upstream.endPacket();
 
             // Wait for the answer that carries OUR transaction id (first 2 bytes).
@@ -340,8 +350,11 @@ static void dnsTask(void *) {
                     vTaskDelay(pdMS_TO_TICKS(2));
                 }
             }
-            upstream.stop();
         }
+        // A socket can get stuck after a network change. Reopen it after a few silent queries,
+        // but do not churn it while the upstream is simply offline.
+        if (respLen == 0 && ++upstreamTimeouts >= 5) { upstream.stop(); upstreamOpen = false; upstreamTimeouts = 0; }
+        else if (respLen > 0) upstreamTimeouts = 0;
 
         if (respLen > 0 && !fromCache && cacheable) dnsc_put(dnsCache, ckey, reply, respLen, millis());
 

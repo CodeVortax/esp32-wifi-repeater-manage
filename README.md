@@ -7,7 +7,7 @@
 An open-source ESP32 repeater that extends your home WiFi, counts the data each device uses, enforces a daily quota per device, and gives you a live dashboard in your browser and a bot in Telegram.
 
 [![Build](https://github.com/CodeVortax/esp32-wifi-repeater-manage/actions/workflows/build-firmware.yml/badge.svg)](https://github.com/CodeVortax/esp32-wifi-repeater-manage/actions/workflows/build-firmware.yml)
-[![Version](https://img.shields.io/badge/version-0.2.0--beta-4285F4?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.5.0--beta-4285F4?style=flat-square)](CHANGELOG.md)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-34A853?style=flat-square)](LICENSE)
 [![Chip](https://img.shields.io/badge/chip-ESP32-E7352C?style=flat-square&logo=espressif&logoColor=white)](#install)
 [![PlatformIO](https://img.shields.io/badge/PlatformIO-Arduino-F5822A?style=flat-square&logo=platformio&logoColor=white)](#tech-stack)
@@ -43,7 +43,7 @@ Everything runs on the chip. There is no cloud, no account and no app to install
 | | |
 |---|---|
 | **AP + STA with NAT** | The ESP32 connects to your router and shares it on its own network. NAT turns on as soon as the router gives an address, and again after every reconnect. |
-| **Background connect** | Startup never waits for the router. The dashboard is reachable immediately. |
+| **Background connect** | The station connects in the background, so the loop never waits for the router. One short scan at boot picks the AP channel, then the dashboard is up. |
 | **DNS through the ESP32** | DHCP hands out the ESP32 as the DNS server, so every lookup is seen and then forwarded to your router's DNS. |
 
 ### Quota and control
@@ -96,7 +96,7 @@ The full picture is in the [Architecture overview](docs/architecture/overview.md
 
 ## Install
 
-> Version `0.4.0-beta`. Requires a classic **ESP32** board with 4 MB flash.
+> Version `0.5.0-beta`. Requires a classic **ESP32** board with 4 MB flash.
 
 ### 1. Get the firmware
 
@@ -194,6 +194,7 @@ docs/                 Architecture and guides (start at docs/README.md)
 | Index of all docs | [docs/README.md](docs/README.md) |
 | Architecture overview | [docs/architecture/overview.md](docs/architecture/overview.md) |
 | How quota counting works | [docs/architecture/quota.md](docs/architecture/quota.md) |
+| Performance notes | [docs/architecture/performance.md](docs/architecture/performance.md) |
 | Setup guide | [docs/guides/setup.md](docs/guides/setup.md) |
 | Building | [docs/guides/building.md](docs/guides/building.md) |
 | Flashing | [docs/guides/flashing.md](docs/guides/flashing.md) |

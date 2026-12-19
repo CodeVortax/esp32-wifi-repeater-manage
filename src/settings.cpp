@@ -4,15 +4,70 @@
 
 #define NS "netcfg"
 
-// One short-lived Preferences handle per call. These functions are reached
-// from the main task, the web server task and the Telegram task, so a shared
-// static Preferences object would race.
-static String readKey(const char *key, const char *def) {
+// Settings only change when you press Save (and that reboots the repeater), but they are read
+// very often: every 2-second dashboard push asks for the SSIDs, the Telegram state and whether
+// the password is still the default. Reading NVS for each of those is flash traffic for nothing,
+// so the values are cached in RAM once and the cache is refilled after a save or a factory reset.
+// A small spinlock keeps the char arrays safe between the web task and everybody else.
+struct SettingsCache {
+    char staSsid[33];
+    char staPass[64];
+    char apSsid[33];
+    char apPass[64];
+    char adminPass[65];
+    char tgToken[101];
+    char tgChat[21];
+    bool ready;
+};
+static SettingsCache cache;
+static portMUX_TYPE cacheMux = portMUX_INITIALIZER_UNLOCKED;
+
+static void readKeyInto(const char *key, const char *def, char *out, size_t cap) {
     Preferences p;
     p.begin(NS, true);
     String v = p.getString(key, def);
     p.end();
-    return v;
+    strlcpy(out, v.c_str(), cap);
+}
+
+static void loadCache() {
+    SettingsCache tmp = {};
+    readKeyInto("sta_ssid", STA_SSID,        tmp.staSsid,   sizeof(tmp.staSsid));
+    readKeyInto("sta_pass", STA_PASSWORD,    tmp.staPass,   sizeof(tmp.staPass));
+    readKeyInto("ap_ssid",  AP_SSID,         tmp.apSsid,    sizeof(tmp.apSsid));
+    readKeyInto("ap_pass",  AP_PASSWORD,     tmp.apPass,    sizeof(tmp.apPass));
+    readKeyInto("web_pass", WEB_ADMIN_PASSWORD, tmp.adminPass, sizeof(tmp.adminPass));
+    readKeyInto("tg_token", TELEGRAM_BOT_TOKEN, tmp.tgToken,  sizeof(tmp.tgToken));
+    readKeyInto("tg_chat",  TELEGRAM_CHAT_ID,   tmp.tgChat,   sizeof(tmp.tgChat));
+    tmp.ready = true;
+    portENTER_CRITICAL(&cacheMux);
+    memcpy(&cache, &tmp, sizeof(cache));
+    portEXIT_CRITICAL(&cacheMux);
+}
+
+static void invalidateCache() {
+    portENTER_CRITICAL(&cacheMux);
+    cache.ready = false;
+    portEXIT_CRITICAL(&cacheMux);
+}
+
+static void ensureCache() {
+    bool ready;
+    portENTER_CRITICAL(&cacheMux);
+    ready = cache.ready;
+    portEXIT_CRITICAL(&cacheMux);
+    if (!ready) loadCache();
+}
+
+template <size_t N>
+static String cachedCopy(const char (&field)[N]) {
+    ensureCache();
+    char buf[N];
+    portENTER_CRITICAL(&cacheMux);
+    memcpy(buf, field, N);
+    portEXIT_CRITICAL(&cacheMux);
+    buf[N - 1] = '\0';
+    return String(buf);
 }
 
 void settings_init() {
@@ -26,15 +81,16 @@ void settings_init() {
     if (!p.isKey("tg_token"))  p.putString("tg_token",  TELEGRAM_BOT_TOKEN);
     if (!p.isKey("tg_chat"))   p.putString("tg_chat",   TELEGRAM_CHAT_ID);
     p.end();
+    loadCache();                    // everything is in RAM before the tasks start
 }
 
-String settings_getStaSsid()        { return readKey("sta_ssid", STA_SSID); }
-String settings_getStaPassword()    { return readKey("sta_pass", STA_PASSWORD); }
-String settings_getApSsid()         { return readKey("ap_ssid",  AP_SSID); }
-String settings_getApPassword()     { return readKey("ap_pass",  AP_PASSWORD); }
-String settings_getAdminPassword()  { return readKey("web_pass", WEB_ADMIN_PASSWORD); }
-String settings_getTelegramToken()  { return readKey("tg_token", TELEGRAM_BOT_TOKEN); }
-String settings_getTelegramChatId() { return readKey("tg_chat",  TELEGRAM_CHAT_ID); }
+String settings_getStaSsid()        { return cachedCopy(cache.staSsid); }
+String settings_getStaPassword()    { return cachedCopy(cache.staPass); }
+String settings_getApSsid()         { return cachedCopy(cache.apSsid); }
+String settings_getApPassword()     { return cachedCopy(cache.apPass); }
+String settings_getAdminPassword()  { return cachedCopy(cache.adminPass); }
+String settings_getTelegramToken()  { return cachedCopy(cache.tgToken); }
+String settings_getTelegramChatId() { return cachedCopy(cache.tgChat); }
 
 bool settings_isDefaultAdminPassword() {
     return settings_getAdminPassword() == WEB_ADMIN_PASSWORD;
@@ -109,6 +165,7 @@ SettingsResult settings_update(const String &staSsid, const String &staPass,
     setIfChanged("tg_chat",  tgChatId);
 
     p.end();
+    if (r.changed) { invalidateCache(); loadCache(); }
     return r;
 }
 
@@ -117,4 +174,5 @@ void settings_factoryReset() {
     p.begin(NS, false);
     p.clear();
     p.end();
+    invalidateCache();
 }

@@ -383,13 +383,15 @@ uint8_t apps_classifyDomain(const char *domain) {
     size_t bestLen = 0;
     uint8_t best = APP_OTHER;
 
-    AppRule custom[MAX_CUSTOM_RULES];
-    int cn = apps_customList(custom, MAX_CUSTOM_RULES);
+    // Match the custom rules in place instead of copying the whole table out on every
+    // lookup (this runs for every DNS question): one short lock, no allocation, no copy.
     bool customHit = false;
-    for (int i = 0; i < cn; i++) {
-        size_t sl = strlen(custom[i].suffix);
-        if (sl > bestLen && endsWithLabel(d, n, custom[i].suffix, sl)) { bestLen = sl; best = custom[i].app; customHit = true; }
+    APPS_LOCK();
+    for (int i = 0; i < customCount; i++) {
+        size_t sl = strlen(customRules[i].suffix);
+        if (sl > bestLen && endsWithLabel(d, n, customRules[i].suffix, sl)) { bestLen = sl; best = customRules[i].app; customHit = true; }
     }
+    APPS_UNLOCK();
     for (int i = 0; i < RULE_COUNT; i++) {
         size_t sl = strlen(RULES[i].suffix);
         if (sl > bestLen && endsWithLabel(d, n, RULES[i].suffix, sl)) {

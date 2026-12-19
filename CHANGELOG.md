@@ -28,9 +28,18 @@ Versions follow `FW_VERSION` in `include/config.h`. All releases are betas.
 - `http://repeater.local` (mDNS).
 - Rolling `latest` pre-release from master in CI.
 
+### Performance
+- **Settings live in RAM after boot.** The WiFi names and passwords, dashboard password, Telegram values and transmit power are read from NVS once, so the 2-second dashboard push no longer touches flash.
+- **The DNS proxy keeps one upstream socket** instead of opening and closing a UDP socket for every lookup, and drops late answers before sending a new query.
+- **Custom app rules are matched in place** instead of being copied out of the rule table for every DNS question.
+- **The packet hook reads the microsecond timer only when a speed cap is set.** With no cap there is no bucket to refill.
+- `/api/my` builds the per-app table from one snapshot instead of two.
+- See [Performance](docs/architecture/performance.md) for the hot paths and what can be tuned.
+
 ### Fixed / hardened
 - Telegram checks the server certificate (`TELEGRAM_VERIFY_TLS` in `config.h`) and long-polls instead of polling every 3 s.
 - Packet counting checks the last device's slot first.
+- A DNS query larger than 512 bytes (EDNS0, common on phones) was drained and ignored, which left the client waiting. It is forwarded now.
 
 ## 0.4.0-beta
 

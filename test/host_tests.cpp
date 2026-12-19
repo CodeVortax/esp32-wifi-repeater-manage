@@ -693,7 +693,8 @@ static void testDnsCache() {
     CHECK(dnsc_makeKey(q3, ql3, k3) && k3 != k1);                                            // AAAA is another question
     uint8_t q4[64]; int ql4 = mkQuery(q4, "example.com", 1, 1, true);
     CHECK(dnsc_makeKey(q4, ql4, k4) && k4 != k1);                                            // EDNS changes the key
-    CHECK(!dnsc_makeKey(q, 10, k1) && !dnsc_makeKey(r, 5, k1));
+    uint8_t tiny[8] = {0};
+    CHECK(!dnsc_makeKey(q, 10, k4) && !dnsc_makeKey(tiny, 5, k4));                           // too short: no key written
 
     int rl = mkReply(r, q, ql, 300, 0, false, 1);
     CHECK(dnsc_get(c, k1, q2, out, sizeof(out), 1000) == 0 && c.misses == 1);
@@ -706,11 +707,14 @@ static void testDnsCache() {
     CHECK(c.hits == 1);
 
     memset(&c, 0, sizeof(c));
-    dnsc_put(c, k1, mkReply(r, q, ql, 300, 3, false, 0) ? r : r, mkReply(r, q, ql, 300, 3, false, 0), 0);      // NXDOMAIN
+    rl = mkReply(r, q, ql, 300, 3, false, 0);
+    dnsc_put(c, k1, r, rl, 0);                                                                // NXDOMAIN
     CHECK(dnsc_get(c, k1, q, out, sizeof(out), 1) == 0);
-    dnsc_put(c, k1, r, mkReply(r, q, ql, 300, 0, true, 1), 0);                                // truncated
+    rl = mkReply(r, q, ql, 300, 0, true, 1);
+    dnsc_put(c, k1, r, rl, 0);                                                                // truncated
     CHECK(dnsc_get(c, k1, q, out, sizeof(out), 1) == 0);
-    dnsc_put(c, k1, r, mkReply(r, q, ql, 5, 0, false, 1), 0);                                 // TTL below 20 s
+    rl = mkReply(r, q, ql, 5, 0, false, 1);
+    dnsc_put(c, k1, r, rl, 0);                                                                // TTL below 20 s
     CHECK(dnsc_get(c, k1, q, out, sizeof(out), 1) == 0);
     rl = mkReply(r, q, ql, 300, 0, false, 1);
     dnsc_put(c, k1, r, rl - 3, 0);                                                            // cut short: does not parse

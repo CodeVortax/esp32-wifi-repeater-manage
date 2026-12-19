@@ -36,7 +36,7 @@ It may reconnect, but it stays blocked and gets no traffic. A limit of `0` means
 
 ## The device table
 
-`MAX_TRACKED_DEVICES` (default 10) slots. When it is full, the least recently seen slot is recycled, preferring devices without a whitelist or block. Everything is kept in flash and restored at boot.
+`MAX_TRACKED_DEVICES` (16 by default, `include/config.h`) slots. When it is full, the least recently seen slot is recycled, preferring devices without a whitelist or block. Everything is kept in flash and restored at boot.
 
 ## Midnight
 
@@ -48,5 +48,5 @@ It may reconnect, but it stays blocked and gets no traffic. A limit of `0` means
 - **App recognition** (`src/apps.cpp`, `src/dns_parse.cpp`). The repeater is each client's DNS server. A looked-up name is matched against a suffix table (longest suffix wins), CNAME targets too, and the A records of the answer are remembered (IP to app, 6 h). Counted frames look up their remote IP. Telegram's fixed address ranges are matched directly. Anything else is "Other". Custom rules win over the table.
 - **Limits of that idea.** DNS over HTTPS / Private DNS and VPNs hide the names; shared CDN addresses can be attributed to the wrong app for a moment (generic Google addresses never overwrite a specific app).
 - **Speed limits** (`src/shaper.h`). Token buckets per direction: network-wide, then per user (own cap or the default). Packets over the rate are dropped, so TCP backs off. Whitelisted devices and traffic to the repeater itself are exempt.
-- **Saving.** Dirty counters are written once a minute as one CRC-checked blob; the old blob stays valid if power fails mid-write. At most 1440 writes a day, far below the flash's endurance.
+- **Saving.** Dirty counters are written once a minute as one CRC-checked snapshot into the next slot of a wear-levelled ring; the old snapshot stays valid if power fails mid-write. At most 1440 writes a day, far below the flash's endurance. See [Performance](performance.md) for the rest of the write schedule.
 - **Tests.** `make -C test` runs the pure C++ parts on a PC with sanitizers (also in CI).

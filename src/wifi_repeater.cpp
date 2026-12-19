@@ -90,12 +90,17 @@ static void onWifiEvent(arduino_event_id_t event, arduino_event_info_t info) {
 
 static const wifi_power_t TX_LEVELS[4] = { WIFI_POWER_19_5dBm, WIFI_POWER_17dBm, WIFI_POWER_13dBm, WIFI_POWER_8_5dBm };
 
+// The level is asked for on every dashboard push: keep it in RAM, NVS is only read once.
+static uint8_t txLevelCache = 0xFF;
+
 uint8_t wifiRepeater_getTxLevel() {
+    if (txLevelCache != 0xFF) return txLevelCache;
     Preferences p;
     p.begin("radio", false);
     uint8_t v = p.getUChar("tx", 0);
     p.end();
-    return v > 3 ? 0 : v;
+    txLevelCache = v > 3 ? 0 : v;
+    return txLevelCache;
 }
 
 static void applyRadio(uint8_t level) {
@@ -111,6 +116,7 @@ void wifiRepeater_setTxLevel(uint8_t level) {
     p.begin("radio", false);
     p.putUChar("tx", level);
     p.end();
+    txLevelCache = level;
     applyRadio(level);
 }
 

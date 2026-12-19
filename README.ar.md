@@ -7,7 +7,7 @@
 ريبيتر مفتوح المصدر على ESP32 بيقوّي شبكة بيتك، ويعدّ استهلاك كل جهاز، ويفرض كوتة يومية لكل جهاز، ويديك لوحة تحكم مباشرة في المتصفح وبوت على تليجرام.
 
 [![البناء](https://github.com/CodeVortax/esp32-wifi-repeater-manage/actions/workflows/build-firmware.yml/badge.svg)](https://github.com/CodeVortax/esp32-wifi-repeater-manage/actions/workflows/build-firmware.yml)
-[![الإصدار](https://img.shields.io/badge/version-0.2.0--beta-4285F4?style=flat-square)](CHANGELOG.md)
+[![الإصدار](https://img.shields.io/badge/version-0.5.0--beta-4285F4?style=flat-square)](CHANGELOG.md)
 [![الرخصة](https://img.shields.io/badge/license-AGPL--3.0--only-34A853?style=flat-square)](LICENSE)
 [![الشريحة](https://img.shields.io/badge/chip-ESP32-E7352C?style=flat-square&logo=espressif&logoColor=white)](#التثبيت)
 [![السحابة](https://img.shields.io/badge/cloud-none-2e8b57?style=flat-square)](#الخصوصية)
@@ -40,7 +40,7 @@
 | | |
 |---|---|
 | **AP + STA مع NAT** | الـ ESP32 بيتصل بالراوتر وبيشارك الإنترنت على شبكته. الـ NAT بيشتغل أول ما الراوتر يدّيه عنوان، وبعد أي إعادة اتصال. |
-| **اتصال في الخلفية** | التشغيل مش بيستنى الراوتر، فاللوحة بتفتح على طول. |
+| **اتصال في الخلفية** | الاتصال بالراوتر بيحصل في الخلفية فالبرنامج مش بيستناه. فيه مسح قصير عند التشغيل بيختار قناة الشبكة، وبعدها اللوحة بتفتح. |
 | **DNS عن طريق الـ ESP32** | الـ DHCP بيدّي الأجهزة عنوان الـ ESP32 كـ DNS، فكل استعلام بيتسجّل وبعدين بيتحوّل لـ DNS الراوتر. |
 
 ### الكوتة والتحكم
@@ -77,7 +77,7 @@
                  ├─ إطارات للجهاز     → تحميل   بحسب MAC الوجهة
                  └─ جهاز محظور؟       → الإطار بيتشال
                                 │
-   جدول الكوتة (RAM بقفل) ──▶ الفلاش كل 5 دقايق ──▶ اللوحة + تليجرام
+   جدول الكوتة (RAM بقفل) ──▶ الفلاش كل دقيقة ──▶ اللوحة + تليجرام
    مهمة DNS      ── بتسجّل كل استعلام وتحوّله للـ DNS الأساسي
    مهمة تليجرام  ── بتقبل أوامر من صاحب المحادثة بس
 ```
@@ -86,7 +86,7 @@
 
 ## التثبيت
 
-> الإصدار `0.2.0-beta`. محتاج بورد **ESP32** عادي بفلاش 4MB.
+> الإصدار `0.5.0-beta`. محتاج بورد **ESP32** عادي بفلاش 4MB.
 
 ### 1. هات الفيرموير
 

@@ -182,7 +182,6 @@ static bool account(const uint8_t *frame, uint16_t plen, uint32_t len, bool uplo
     }
     bool toSelf = isIp4 && apIpNet != 0 && remoteIp == apIpNet;     // the dashboard, DNS, DHCP
     uint8_t app = (isIp4 && !toSelf) ? apps_lookupIp(remoteIp, nowMinutes()) : (uint8_t)APP_OTHER;
-    uint64_t nowUs = (uint64_t)esp_timer_get_time();
 
     bool drop = false;
     portENTER_CRITICAL(&mux);
@@ -201,8 +200,13 @@ static bool account(const uint8_t *frame, uint16_t plen, uint32_t len, bool uplo
                 uint32_t allRate = (upload ? speed.globalUpKbps : speed.globalDownKbps) * 125u;
                 Bucket &devB = upload ? d.ul : d.dl;
                 Bucket &allB = upload ? gUl : gDl;
-                if (devRate) bucket_refill(devB, devRate, nowUs);
-                if (allRate) bucket_refill(allB, allRate, nowUs);
+                // Reading the microsecond timer is not free, and most installs have no speed
+                // cap at all: only do it when a bucket actually needs refilling.
+                if (devRate || allRate) {
+                    uint64_t nowUs = (uint64_t)esp_timer_get_time();
+                    if (devRate) bucket_refill(devB, devRate, nowUs);
+                    if (allRate) bucket_refill(allB, allRate, nowUs);
+                }
                 if ((devRate && !bucket_has(devB, len)) || (allRate && !bucket_has(allB, len))) {
                     drop = true;                                    // over the cap: TCP will slow down
                 } else {
