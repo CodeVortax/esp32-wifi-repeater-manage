@@ -303,6 +303,7 @@ static String buildStatusJson() {
     if (entries) {
         int dn = dnsMonitor_snapshot(entries, DNS_LOG_SIZE);
         uint32_t nowMs = millis();
+        if (dn > 15) dn = 15;                       // the dashboard shows 15: do not put 40 in every push
         for (int i = 0; i < dn; i++) {
             JsonObject o = dns.add<JsonObject>();
             char who[40];
@@ -324,7 +325,10 @@ static String buildStatusJson() {
 
 static void handleWsEvent(AsyncWebSocket *, AsyncWebSocketClient *client,
                           AwsEventType type, void *, uint8_t *, size_t) {
-    if (type == WS_EVT_CONNECT) client->text(buildStatusJson());
+    if (type == WS_EVT_CONNECT) {
+        if (ws.count() > 4) { client->close(); return; }     // every client gets its own copy of every push
+        client->text(buildStatusJson());
+    }
 }
 
 // ---- routes -----------------------------------------------------------------
@@ -353,6 +357,11 @@ static void sendGzPage(AsyncWebServerRequest *req, const uint8_t *data, size_t l
     }
     AsyncWebServerResponse *r = req->beginResponse(200, "text/html", data, len);
     r->addHeader("Content-Encoding", "gzip");
+    // Kept on the pages only: adding these to every API response costs heap
+    // (a std::list node and two Strings each) exactly when memory is tight.
+    r->addHeader("X-Frame-Options", "DENY");
+    r->addHeader("X-Content-Type-Options", "nosniff");
+    r->addHeader("Referrer-Policy", "no-referrer");
     if (cacheable) {
         r->addHeader("ETag", UI_ETAG);
         r->addHeader("Cache-Control", "private, no-cache");       // always revalidated, so a new firmware shows at once
@@ -374,9 +383,21 @@ void webServer_init() {
     uiMissing = !UI_INDEX_GZ_len || !UI_LOGIN_GZ_len;
     if (uiMissing) Serial.println("[WEB] this firmware has no dashboard pages built in");
 
-    DefaultHeaders::Instance().addHeader("X-Frame-Options", "DENY");
-    DefaultHeaders::Instance().addHeader("X-Content-Type-Options", "nosniff");
-    DefaultHeaders::Instance().addHeader("Referrer-Policy", "no-referrer");
+    // Under a burst of requests the heap can run out while ESPAsyncWebServer is
+    // building a response, which aborts the chip (operator new cannot even
+    // allocate the bad_alloc exception). Refuse new work while memory is short:
+    // sendRawResponse writes a fixed head and closes without allocating.
+    server.addMiddleware([](AsyncWebServerRequest *req, ArMiddlewareNext next) {
+        if (ESP.getFreeHeap() < 12 * 1024 || ESP.getMaxAllocHeap() < 8 * 1024) {
+            req->sendRawResponse("HTTP/1.1 503 Service Unavailable\r\n"
+                                 "Content-Type: text/plain\r\n"
+                                 "Retry-After: 3\r\n"
+                                 "Connection: close\r\n\r\n"
+                                 "busy: low memory, try again");
+            return;
+        }
+        next();
+    });
 
     ws.setFilter([](AsyncWebServerRequest *req) { return isAuthed(req); });
     ws.onEvent(handleWsEvent);

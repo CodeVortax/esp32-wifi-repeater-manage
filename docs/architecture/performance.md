@@ -55,7 +55,11 @@ plan once a day) is far away from the packet path.
 - The dashboard pages are gzipped in the firmware and served from flash with an `ETag`, so a
   browser revalidates instead of downloading them again.
 - The WebSocket status document is built once per push and shared by all clients; nothing is
-  built when nobody is connected.
+  built when nobody is connected, and at most 4 clients are kept (each push is copied per client).
+- Security headers are attached to the HTML pages only. Adding them to every API response costs
+  a list node and two Strings per header, exactly when the heap is busy.
+- A middleware refuses new requests with a fixed, allocation-free `503` while free heap is under
+  12 KB (or the largest block under 8 KB), instead of letting `operator new` abort the chip.
 - Usage-range queries walk the slice log once and bucket on the fly (`history_logic.h`)
   instead of keeping the whole range in RAM.
 

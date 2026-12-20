@@ -46,7 +46,7 @@
 
 // ---------------- App recognition ----------------
 #define MAX_CUSTOM_RULES         24
-#define UNKNOWN_DOMAIN_MAX       40
+#define UNKNOWN_DOMAIN_MAX       24
 
 // ---------------- Ad / site blocking ----------------
 // Your hosts file is kept in flash next to the settings (not in the dashboard files, so a
@@ -63,7 +63,7 @@
 
 // ---------------- DNS monitor ----------------
 #define DNS_FALLBACK_UPSTREAM    "1.1.1.1"
-#define DNS_LOG_SIZE             40
+#define DNS_LOG_SIZE             20       // dashboard lookups kept (the UI shows 15)
 
 // ---------------- Telegram (NVS) ----------------
 #define TELEGRAM_BOT_TOKEN       "YOUR_BOT_TOKEN"

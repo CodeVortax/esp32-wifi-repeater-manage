@@ -96,7 +96,7 @@ int dnsMonitor_snapshot(DnsLogEntry *out, int maxCount) {
 }
 
 // ---- most used domains ----------------------------------------------------------------------
-#define TOP_CLIENTS 16
+#define TOP_CLIENTS 8          // AP_MAX_CONN is 8; more rows only cost RAM
 #define TOP_PER_CLIENT 8
 struct TopRow { uint32_t ip; TopDomain d[TOP_PER_CLIENT]; };
 static TopRow topRows[TOP_CLIENTS];
