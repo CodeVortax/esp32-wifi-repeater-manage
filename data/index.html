@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
 <title>ESP32 Repeater</title>
+<link rel="icon" href="data:,">
 <style>
 :root{--bg:#0b0f16;--surface:#141a24;--surface2:#1c2432;--line:#283142;--text:#e8ecf4;--muted:#97a2b6;--blue:#4c8dff;--red:#ff6b6b;--green:#3ecf8e;--amber:#f5b94a;
  --c0:#ff5a5f;--c1:#4c8dff;--c2:#3ecf8e;--c3:#f5b94a;--c4:#b57bff;--c5:#ff9f43;--c6:#29c5d6;--c7:#7b8799}
@@ -1141,12 +1142,19 @@ async function loadApps(){try{S.apps=await (await api('/api/apps')).json()}catch
 async function loadLearn(){try{S.learn=await (await api('/api/learn')).json()}catch(e){}}
 let lastSlow=0;
 async function poke(){
-  if(S.busy)return;
-  await loadStatus();
-  if(['apps','users'].includes(S.page)){await loadApps();if(S.page==='apps')await loadLearn();renderPage(false)}
-  if(S.page==='overview')loadOverviewChart();
-  if(S.page==='block'){await loadAdblock();fillBlockLive()}
-  if(S.page==='system'){await loadSysinfo();fillSysinfo()}
+  if(S.busy){S.pending=true;return}          // fast tab taps: run once more, never in parallel
+  S.busy=true;
+  try{
+    do{
+      S.pending=false;
+      // The WebSocket already pushes the status: do not fetch it again on every tap.
+      if(!live.ws||live.ws.readyState!==1)await loadStatus();
+      if(['apps','users'].includes(S.page)){await loadApps();if(S.page==='apps')await loadLearn();renderPage(false)}
+      if(S.page==='overview')loadOverviewChart();
+      if(S.page==='block'){await loadAdblock();fillBlockLive()}
+      if(S.page==='system'){await loadSysinfo();fillSysinfo()}
+    }while(S.pending);
+  }finally{S.busy=false}
   lastSlow=Date.now();
 }
 function openWs(){

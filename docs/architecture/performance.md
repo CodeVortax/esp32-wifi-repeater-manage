@@ -58,8 +58,11 @@ plan once a day) is far away from the packet path.
   built when nobody is connected, and at most 4 clients are kept (each push is copied per client).
 - Security headers are attached to the HTML pages only. Adding them to every API response costs
   a list node and two Strings per header, exactly when the heap is busy.
-- A middleware refuses new requests with a fixed, allocation-free `503` while free heap is under
-  12 KB (or the largest block under 8 KB), instead of letting `operator new` abort the chip.
+- A middleware closes new connections while free heap is under 20 KB (or the largest block
+  under 12 KB), instead of letting `operator new` abort the chip. Closing allocates nothing.
+- The dashboard never runs two refresh rounds at once: a tap during a refresh asks for one
+  more round instead of starting a parallel one, and it skips the HTTP status fetch while the
+  WebSocket is live. The pages also declare an inline favicon so browsers stop asking for one.
 - Usage-range queries walk the slice log once and bucket on the fly (`history_logic.h`)
   instead of keeping the whole range in RAM.
 

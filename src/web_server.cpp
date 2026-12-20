@@ -388,8 +388,10 @@ void webServer_init() {
     // allocate the bad_alloc exception). Refuse new work while memory is short;
     // the smallest possible response then has a 12 KB reserve to live in.
     server.addMiddleware([](AsyncWebServerRequest *req, ArMiddlewareNext next) {
-        if (ESP.getFreeHeap() < 12 * 1024 || ESP.getMaxAllocHeap() < 8 * 1024) {
-            req->send(503, "text/plain", "busy: low memory, try again");
+        if (ESP.getFreeHeap() < 20 * 1024 || ESP.getMaxAllocHeap() < 12 * 1024) {
+            // No response object: closing costs no allocation and releases the connection
+            // (and its buffers) at once. The browser simply retries.
+            if (req->client()) req->client()->close();
             return;
         }
         next();
