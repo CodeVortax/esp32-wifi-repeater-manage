@@ -385,15 +385,11 @@ void webServer_init() {
 
     // Under a burst of requests the heap can run out while ESPAsyncWebServer is
     // building a response, which aborts the chip (operator new cannot even
-    // allocate the bad_alloc exception). Refuse new work while memory is short:
-    // sendRawResponse writes a fixed head and closes without allocating.
+    // allocate the bad_alloc exception). Refuse new work while memory is short;
+    // the smallest possible response then has a 12 KB reserve to live in.
     server.addMiddleware([](AsyncWebServerRequest *req, ArMiddlewareNext next) {
         if (ESP.getFreeHeap() < 12 * 1024 || ESP.getMaxAllocHeap() < 8 * 1024) {
-            req->sendRawResponse("HTTP/1.1 503 Service Unavailable\r\n"
-                                 "Content-Type: text/plain\r\n"
-                                 "Retry-After: 3\r\n"
-                                 "Connection: close\r\n\r\n"
-                                 "busy: low memory, try again");
+            req->send(503, "text/plain", "busy: low memory, try again");
             return;
         }
         next();
