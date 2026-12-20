@@ -41,6 +41,7 @@ Versions follow `FW_VERSION` in `include/config.h`. All releases are betas.
 - **Custom app rules are matched in place** instead of being copied out of the rule table for every DNS question.
 - **The packet hook reads the microsecond timer only when a speed cap is set.** With no cap there is no bucket to refill.
 - `/api/my` builds the per-app table from one snapshot instead of two.
+- WebSocket status pushes are skipped while any client still has a queued message. `availableForWriteAll()` only means "not full", so a slow phone could pile up 15 KB copies of the status and exhaust the heap.
 - CI keeps `firmware.elf` next to the images, so a crash backtrace can be decoded with `llvm-symbolizer`.
 - See [Performance](docs/architecture/performance.md) for the hot paths and what can be tuned.
 

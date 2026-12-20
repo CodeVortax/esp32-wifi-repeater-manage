@@ -56,6 +56,8 @@ plan once a day) is far away from the packet path.
   browser revalidates instead of downloading them again.
 - The WebSocket status document is built once per push and shared by all clients; nothing is
   built when nobody is connected, and at most 4 clients are kept (each push is copied per client).
+  A push is skipped unless every client's send queue is empty, so a slow phone cannot pile up
+  copies of the status.
 - Security headers are attached to the HTML pages only. Adding them to every API response costs
   a list node and two Strings per header, exactly when the heap is busy.
 - A middleware closes new connections while free heap is under 20 KB (or the largest block

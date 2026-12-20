@@ -1168,10 +1168,15 @@ void webServer_loop() {
     }
 
     static uint32_t lastPush = 0;
-    if (millis() - lastPush >= 2000) {
+    if (millis() - lastPush >= 3000) {
         lastPush = millis();
         ws.cleanupClients();                           // drop dead sockets
-        if (ws.count() > 0 && ws.availableForWriteAll() && !sysinfo_lowMemory()) ws.textAll(buildStatusJson());
+        // availableForWriteAll() is true while a queue is merely not FULL, and a slow
+        // client can pile up many 15 KB status messages that way. Only push when every
+        // client has drained the previous one.
+        bool idle = true;
+        for (AsyncWebSocketClient &c : ws.getClients()) if (c.queueLen() > 0) { idle = false; break; }
+        if (idle && ws.count() > 0 && ws.availableForWriteAll() && !sysinfo_lowMemory()) ws.textAll(buildStatusJson());
     }
 
     // Self-heal: if RAM stays nearly gone for a minute something leaked. Save and restart
